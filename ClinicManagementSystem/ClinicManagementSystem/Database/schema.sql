@@ -1,4 +1,4 @@
--- ============================================================
+﻿-- ============================================================
 -- Doctor Appointment System - Database Schema
 -- Misr University for Science & Technology (MUST)
 -- Course: CS312
@@ -47,7 +47,9 @@ CREATE TABLE IF NOT EXISTS Appointments (
     DoctorID        INTEGER NOT NULL REFERENCES Doctors(DoctorID),
     AppointmentDate TEXT NOT NULL,
     TimeSlot        TEXT NOT NULL,
-    Status          TEXT NOT NULL DEFAULT 'Scheduled' CHECK (Status IN ('Scheduled','Waiting','Completed','Cancelled')),
+    Status          TEXT NOT NULL DEFAULT 'Scheduled' CHECK (Status IN ('Scheduled','Waiting','In Consultation','Completed','Cancelled')),
+    QueueNumber     INTEGER NULL,   -- sequential ticket number assigned at check-in (per day)
+    CheckInTime     TEXT NULL,      -- 'yyyy-MM-dd HH:mm:ss' when the patient arrived
     Notes           TEXT NULL,
     CreatedAt       TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -55,7 +57,10 @@ CREATE TABLE IF NOT EXISTS Appointments (
 -- Seed Data: Users
 INSERT OR IGNORE INTO Users (Username, PasswordHash, Role) VALUES
 ('admin',        '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9', 'Admin'),
-('receptionist', 'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f', 'Receptionist'),
+('receptionist', '1270ddbd388e309b1234f4e500ea78a83c9d111040fa6cce86c31df0144a3659', 'Receptionist'), -- rec123
+('reception',    '1270ddbd388e309b1234f4e500ea78a83c9d111040fa6cce86c31df0144a3659', 'Receptionist'), -- rec123
+('doctor',       'c3362e4da49c24d379b72152ae6c99f1fa035f52829dceed715a7bf8bb464b98', 'Doctor'),       -- doc123
+('dr.tarek',     'c3362e4da49c24d379b72152ae6c99f1fa035f52829dceed715a7bf8bb464b98', 'Doctor'),       -- doc123
 ('doctor1',      'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f', 'Doctor');
 
 -- Seed Data: Doctors

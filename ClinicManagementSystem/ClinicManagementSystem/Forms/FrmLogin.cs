@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Data;
 using System.Drawing;
 using System.Threading.Tasks;
@@ -16,12 +16,21 @@ namespace ClinicManagementSystem.Forms
         public FrmLogin()
         {
             InitializeComponent();
+            // A login window opened after "Log Out" is not the application's main form, so closing it
+            // with X would otherwise leave the process running invisibly. (Hide() does not raise this.)
+            this.FormClosed += (s, e) =>
+            {
+                if (e.CloseReason == CloseReason.UserClosing) Application.Exit();
+            };
         }
 
         private void FrmLogin_Load(object sender, EventArgs e)
         {
-            txtUsername.Text = "admin";
-            txtPassword.Text = "admin123";
+            if (DesignMode) return;
+
+            lblDemoHint.Text = "Test accounts" + Environment.NewLine +
+                               "Admin: admin / admin123   |   Receptionist: receptionist / rec123" + Environment.NewLine +
+                               "Doctor: doctor / doc123";
 
             try
             {
@@ -61,7 +70,7 @@ namespace ClinicManagementSystem.Forms
                 if (user != null)
                 {
                     CurrentUser = user;
-                    FrmMain mainForm = new FrmMain();
+                    FrmMain mainForm = new FrmMain(user);
                     mainForm.Show();
                     this.Hide();
                 }
@@ -87,13 +96,10 @@ namespace ClinicManagementSystem.Forms
         {
             string hash = DatabaseHelper.HashPassword(password);
 
-            bool isSpecialAdmin = username.Equals("admin", StringComparison.OrdinalIgnoreCase) &&
-                (password == "admin123" || password == "password123" || password == "admin");
-
             string sql = @"SELECT UserID, Username, Role
                             FROM   Users
                             WHERE  LOWER(Username) = LOWER(@user)
-                              AND  (PasswordHash = @hash OR (@isSpecialAdmin = 1 AND Role = 'Admin'))
+                              AND  PasswordHash = @hash
                               AND  IsActive = 1
                             LIMIT 1;";
             try
@@ -102,7 +108,6 @@ namespace ClinicManagementSystem.Forms
                 {
                     cmd.Parameters.AddWithValue("@user", username);
                     cmd.Parameters.AddWithValue("@hash", hash);
-                    cmd.Parameters.AddWithValue("@isSpecialAdmin", isSpecialAdmin ? 1 : 0);
                 });
 
                 if (dt.Rows.Count > 0)
@@ -134,6 +139,14 @@ namespace ClinicManagementSystem.Forms
         private void chkShowPassword_CheckedChanged(object sender, EventArgs e)
         {
             txtPassword.UseSystemPasswordChar = !chkShowPassword.Checked;
+        }
+
+        /// <summary>Ends the current session (called on logout).</summary>
+        public static void ClearSession() => CurrentUser = null;
+
+        private void lblTitle_Click(object sender, EventArgs e)
+        {
+
         }
     }
 }

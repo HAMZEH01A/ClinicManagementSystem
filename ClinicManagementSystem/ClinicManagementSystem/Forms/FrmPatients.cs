@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text.RegularExpressions;
@@ -16,13 +16,32 @@ namespace ClinicManagementSystem.Forms
         private int _editingPatientId = 0;
         private bool _isEditing = false;
 
-        public FrmPatients()
+        private readonly User _currentUser;
+
+        /// <summary>Doctors can view patients and update notes, but not delete records.</summary>
+        private bool CanDelete => _currentUser == null || !_currentUser.IsDoctor;
+
+        public FrmPatients() : this(null) { }
+
+        public FrmPatients(User currentUser)
         {
             InitializeComponent();
+            _currentUser = currentUser;
+
+            if (!CanDelete)
+            {
+                btnDelete.Visible = false;
+                btnCancel.Left = btnDelete.Left;   // close the gap left by the hidden Delete button
+            }
         }
+
+        /// <summary>Clears the form back to "Register New Patient" mode.</summary>
+        private void btnCancel_Click(object sender, EventArgs e) => ResetForm();
 
         private async void FrmPatients_Load(object sender, EventArgs e)
         {
+            if (DesignMode) return;
+
             cmbGender.SelectedIndex = 0;
             cmbFilterGender.SelectedIndex = 0;
             dtpDOB.Value = DateTime.Today.AddYears(-25);
@@ -125,8 +144,12 @@ namespace ClinicManagementSystem.Forms
 
             if (DateTime.TryParse(row.Cells["colDOB"].Value?.ToString(), out DateTime dob))
             {
-                if (dob <= dtpDOB.MaxDate && dob >= dtpDOB.MinDate)
-                    dtpDOB.Value = dob;
+                if (dob < dtpDOB.MinDate)
+                    dob = dtpDOB.MinDate;
+                else if (dob > dtpDOB.MaxDate)
+                    dob = dtpDOB.MaxDate;
+
+                dtpDOB.Value = dob;
             }
 
             txtPhone.Text = row.Cells["colPhone"].Value?.ToString() ?? "";
@@ -292,7 +315,7 @@ namespace ClinicManagementSystem.Forms
 
         private async void btnDelete_Click(object sender, EventArgs e)
         {
-            if (_editingPatientId == 0) return;
+            if (_editingPatientId == 0 || !CanDelete) return;
 
             DialogResult confirm = MessageBox.Show(
                 $"Are you sure you want to delete patient record for '{txtName.Text}'?",

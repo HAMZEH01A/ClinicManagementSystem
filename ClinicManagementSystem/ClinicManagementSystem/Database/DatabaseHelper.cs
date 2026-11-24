@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Data;
 using System.IO;
 using System.Security.Cryptography;
@@ -75,7 +75,9 @@ namespace ClinicManagementSystem.Database
                             DoctorID INTEGER NOT NULL REFERENCES Doctors(DoctorID),
                             AppointmentDate TEXT NOT NULL,
                             TimeSlot TEXT NOT NULL,
-                            Status TEXT NOT NULL DEFAULT 'Scheduled' CHECK (Status IN ('Scheduled','Waiting','Completed','Cancelled')),
+                            Status TEXT NOT NULL DEFAULT 'Scheduled' CHECK (Status IN ('Scheduled','Waiting','In Consultation','Completed','Cancelled')),
+                            QueueNumber INTEGER NULL,
+                            CheckInTime TEXT NULL,
                             Notes TEXT NULL,
                             CreatedAt TEXT NOT NULL DEFAULT (datetime('now','localtime'))
                         );
@@ -85,6 +87,11 @@ namespace ClinicManagementSystem.Database
                     {
                         cmd.ExecuteNonQuery();
                     }
+
+                    // 1b. Migration: older databases have an Appointments table without the
+                    //     'In Consultation' status or the queue columns. SQLite cannot ALTER a
+                    //     CHECK constraint, so the table is rebuilt and existing rows are copied.
+                    MigrateAppointmentsTable(conn);
 
                     // 2. Migration Check: Detect old Saudi seed data and purge it for clean Egypt re-seed
                     bool needsEgyptMigration = false;
@@ -101,7 +108,7 @@ namespace ClinicManagementSystem.Database
 
                     if (needsEgyptMigration)
                     {
-                        using (var cmdPurge = new SqliteCommand("DELETE FROM Doctors; DELETE FROM Patients;", conn))
+                        using (var cmdPurge = new SqliteCommand("DELETE FROM Appointments; DELETE FROM Doctors; DELETE FROM Patients;", conn))
                         {
                             cmdPurge.ExecuteNonQuery();
                         }
@@ -132,6 +139,10 @@ namespace ClinicManagementSystem.Database
                             }
                         }
                     }
+
+                    // 3b. Guarantee the demo accounts exist with the right role on every startup
+                    //     (also repairs databases created by older builds).
+                    EnsureDemoAccounts(conn);
 
                     // 4. Seed Doctors with Egyptian Data (Misr University MUST Clinic)
                     using (var cmdCheck = new SqliteCommand("SELECT COUNT(1) FROM Doctors;", conn))
@@ -176,9 +187,150 @@ namespace ClinicManagementSystem.Database
                             }
                         }
                     }
+
+                    // 6. Seed Appointments (relative to today so the queue and reports have data)
+                    SeedAppointments(conn);
                 }
 
                 _isInitialized = true;
+            }
+        }
+
+        private static void MigrateAppointmentsTable(SqliteConnection conn)
+        {
+            string tableSql;
+            using (var cmd = new SqliteCommand(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='Appointments';", conn))
+            {
+                tableSql = cmd.ExecuteScalar() as string ?? string.Empty;
+            }
+
+            if (tableSql.Contains("In Consultation") && tableSql.Contains("QueueNumber"))
+                return;
+
+            // Microsoft.Data.Sqlite enables foreign keys by default. A table rebuild must run with them off
+            // (the documented SQLite procedure); the PRAGMA has no effect inside a transaction, so set it first.
+            using (var off = new SqliteCommand("PRAGMA foreign_keys = OFF;", conn)) off.ExecuteNonQuery();
+            try
+            {
+                RebuildAppointmentsTable(conn);
+            }
+            finally
+            {
+                using (var on = new SqliteCommand("PRAGMA foreign_keys = ON;", conn)) on.ExecuteNonQuery();
+            }
+        }
+
+        private static void RebuildAppointmentsTable(SqliteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction())
+            {
+                string rebuild = @"
+                    CREATE TABLE Appointments_new (
+                        AppointmentID INTEGER PRIMARY KEY AUTOINCREMENT,
+                        PatientID INTEGER NOT NULL REFERENCES Patients(PatientID),
+                        DoctorID INTEGER NOT NULL REFERENCES Doctors(DoctorID),
+                        AppointmentDate TEXT NOT NULL,
+                        TimeSlot TEXT NOT NULL,
+                        Status TEXT NOT NULL DEFAULT 'Scheduled' CHECK (Status IN ('Scheduled','Waiting','In Consultation','Completed','Cancelled')),
+                        QueueNumber INTEGER NULL,
+                        CheckInTime TEXT NULL,
+                        Notes TEXT NULL,
+                        CreatedAt TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+                    );
+                    INSERT INTO Appointments_new (AppointmentID, PatientID, DoctorID, AppointmentDate, TimeSlot, Status, Notes, CreatedAt)
+                        SELECT AppointmentID, PatientID, DoctorID, AppointmentDate, TimeSlot, Status, Notes, CreatedAt FROM Appointments;
+                    DROP TABLE Appointments;
+                    ALTER TABLE Appointments_new RENAME TO Appointments;";
+
+                using (var cmd = new SqliteCommand(rebuild, conn, tx))
+                {
+                    cmd.ExecuteNonQuery();
+                }
+                tx.Commit();
+            }
+        }
+
+        private static void SeedAppointments(SqliteConnection conn)
+        {
+            using (var cmdCheck = new SqliteCommand("SELECT COUNT(1) FROM Appointments;", conn))
+            {
+                if ((long)cmdCheck.ExecuteScalar() > 0) return;
+            }
+
+            // Map seeded names to their real IDs so the seed never depends on AUTOINCREMENT values.
+            long Id(string table, string idCol, string name)
+            {
+                using (var cmd = new SqliteCommand(
+                    $"SELECT {idCol} FROM {table} WHERE FullName = @n LIMIT 1;", conn))
+                {
+                    cmd.Parameters.AddWithValue("@n", name);
+                    object r = cmd.ExecuteScalar();
+                    return r == null || r == DBNull.Value ? 0 : (long)r;
+                }
+            }
+
+            long dTarek = Id("Doctors", "DoctorID", "Dr. Tarek El-Gendy");
+            long dHeba = Id("Doctors", "DoctorID", "Dr. Heba Abdelaziz");
+            long dKarim = Id("Doctors", "DoctorID", "Dr. Karim El-Shazly");
+            long dMariam = Id("Doctors", "DoctorID", "Dr. Mariam Farouk");
+            long dHossam = Id("Doctors", "DoctorID", "Dr. Hossam Badawy");
+
+            long pAhmed = Id("Patients", "PatientID", "Ahmed Mahmoud El-Sayed");
+            long pNourhan = Id("Patients", "PatientID", "Nourhan Tarek Ibrahim");
+            long pMohamed = Id("Patients", "PatientID", "Mohamed Abdelrahman Ali");
+            long pSara = Id("Patients", "PatientID", "Sara Khaled Mostafa");
+            long pYoussef = Id("Patients", "PatientID", "Youssef Adel Hassan");
+            long pMona = Id("Patients", "PatientID", "Mona Hany Soliman");
+            long pOmar = Id("Patients", "PatientID", "Omar Sherif Mansour");
+
+            long[] all = { dTarek, dHeba, dKarim, dMariam, dHossam, pAhmed, pNourhan, pMohamed, pSara, pYoussef, pMona, pOmar };
+            foreach (long v in all)
+                if (v == 0) return; // seed doctors/patients were edited; skip demo appointments
+
+            string D(int offset) => DateTime.Today.AddDays(offset).ToString("yyyy-MM-dd");
+
+            var rows = new (long p, long d, string date, string slot, string status, string notes)[]
+            {
+                // Past visits (feed the Reports module)
+                (pAhmed,   dTarek,  D(-20), "09:00 AM", "Completed", "Blood pressure follow-up"),
+                (pYoussef, dHossam, D(-18), "10:00 AM", "Completed", "HbA1c review"),
+                (pNourhan, dMariam, D(-15), "11:00 AM", "Completed", "Skin rash"),
+                (pMohamed, dKarim,  D(-12), "01:00 PM", "Completed", "Knee pain after physiotherapy"),
+                (pOmar,    dHeba,   D(-10), "09:30 AM", "Completed", "Vaccination schedule"),
+                (pSara,    dHossam, D(-8),  "02:30 PM", "Cancelled", "Patient travelled to Alexandria"),
+                (pMona,    dTarek,  D(-6),  "09:00 AM", "Completed", "Routine ECG"),
+                (pAhmed,   dHossam, D(-4),  "04:00 PM", "Cancelled", "Rescheduled by patient"),
+                (pMohamed, dKarim,  D(-2),  "10:00 AM", "Completed", "X-ray review"),
+                // Today (feed the Waiting Queue)
+                (pAhmed,   dTarek,  D(0),   "09:00 AM", "Scheduled", "Chest pain check"),
+                (pNourhan, dHeba,   D(0),   "09:30 AM", "Scheduled", "Child fever (daughter)"),
+                (pSara,    dHossam, D(0),   "10:00 AM", "Scheduled", "Asthma inhaler renewal"),
+                (pYoussef, dHossam, D(0),   "11:00 AM", "Scheduled", "Diabetes follow-up"),
+                (pMona,    dMariam, D(0),   "01:00 PM", "Scheduled", "Acne treatment"),
+                // Upcoming
+                (pOmar,    dHeba,   D(1),   "09:30 AM", "Scheduled", "Growth check"),
+                (pMohamed, dKarim,  D(2),   "02:30 PM", "Scheduled", "Post-op review"),
+            };
+
+            using (var tx = conn.BeginTransaction())
+            {
+                foreach (var r in rows)
+                {
+                    using (var cmd = new SqliteCommand(
+                        @"INSERT INTO Appointments (PatientID, DoctorID, AppointmentDate, TimeSlot, Status, Notes)
+                          VALUES (@p, @d, @date, @slot, @status, @notes);", conn, tx))
+                    {
+                        cmd.Parameters.AddWithValue("@p", r.p);
+                        cmd.Parameters.AddWithValue("@d", r.d);
+                        cmd.Parameters.AddWithValue("@date", r.date);
+                        cmd.Parameters.AddWithValue("@slot", r.slot);
+                        cmd.Parameters.AddWithValue("@status", r.status);
+                        cmd.Parameters.AddWithValue("@notes", r.notes);
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                tx.Commit();
             }
         }
 
@@ -206,6 +358,48 @@ namespace ClinicManagementSystem.Database
             {
                 errorMessage = ex.Message;
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Makes sure the demo logins work: admin / admin123 (Admin), receptionist / rec123 and
+        /// reception / rec123 (Receptionist), doctor / doc123 and dr.tarek / doc123 (Doctor). Accounts still holding the old default password
+        /// (password123) are moved to the documented one; other custom passwords are left alone.
+        /// </summary>
+        private static void EnsureDemoAccounts(SqliteConnection conn)
+        {
+            string hashAdmin  = HashPassword("admin123");
+            string hashRec    = HashPassword("rec123");
+            string hashOldDef = HashPassword("password123");
+            string hashDoc    = HashPassword("doc123");
+
+            const string sql = @"
+                INSERT OR IGNORE INTO Users (Username, PasswordHash, Role) VALUES
+                    ('admin',        @hashAdmin, 'Admin'),
+                    ('receptionist', @hashRec,   'Receptionist'),
+                    ('reception',    @hashRec,   'Receptionist'),
+                    ('doctor',       @hashDoc,   'Doctor'),
+                    ('dr.tarek',     @hashDoc,   'Doctor');
+
+                UPDATE Users SET Role = 'Admin', IsActive = 1
+                 WHERE LOWER(Username) = 'admin';
+                UPDATE Users SET Role = 'Receptionist', IsActive = 1
+                 WHERE LOWER(Username) IN ('receptionist', 'reception');
+                UPDATE Users SET Role = 'Doctor', IsActive = 1
+                 WHERE LOWER(Username) IN ('doctor', 'dr.tarek');
+
+                UPDATE Users SET PasswordHash = @hashAdmin
+                 WHERE LOWER(Username) = 'admin' AND PasswordHash = @hashOldDef;
+                UPDATE Users SET PasswordHash = @hashRec
+                 WHERE LOWER(Username) IN ('receptionist', 'reception') AND PasswordHash = @hashOldDef;";
+
+            using (var cmd = new SqliteCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@hashAdmin", hashAdmin);
+                cmd.Parameters.AddWithValue("@hashRec", hashRec);
+                cmd.Parameters.AddWithValue("@hashDoc", hashDoc);
+                cmd.Parameters.AddWithValue("@hashOldDef", hashOldDef);
+                cmd.ExecuteNonQuery();
             }
         }
 

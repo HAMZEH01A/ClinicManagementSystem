@@ -76,7 +76,7 @@ namespace ClinicManagementSystem.Forms
             this.lblLoadingStatus.Dock = System.Windows.Forms.DockStyle.Top;
             this.lblLoadingStatus.Height = 20;
             this.lblLoadingStatus.BackColor = System.Drawing.Color.FromArgb(230, 244, 241);
-            this.lblLoadingStatus.ForeColor = System.Drawing.Color.FromArgb(22, 160, 133);
+            this.lblLoadingStatus.ForeColor = System.Drawing.Color.FromArgb(15, 118, 110);
             this.lblLoadingStatus.Font = new System.Drawing.Font("Segoe UI", 8F, System.Drawing.FontStyle.Italic);
             this.lblLoadingStatus.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.lblLoadingStatus.Visible = false;
@@ -101,7 +101,7 @@ namespace ClinicManagementSystem.Forms
             // lblPageTitle
             this.lblPageTitle.AutoSize = true;
             this.lblPageTitle.Font = new System.Drawing.Font("Segoe UI", 13F, System.Drawing.FontStyle.Bold);
-            this.lblPageTitle.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
+            this.lblPageTitle.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
             this.lblPageTitle.Location = new System.Drawing.Point(12, 18);
             this.lblPageTitle.Text = "Doctors Directory";
 
@@ -116,6 +116,7 @@ namespace ClinicManagementSystem.Forms
             this.txtSearch.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.txtSearch.Location = new System.Drawing.Point(218, 26);
             this.txtSearch.Size = new System.Drawing.Size(180, 25);
+            this.txtSearch.TabIndex = 0;
             this.txtSearch.PlaceholderText = "Type doctor name...";
             this.txtSearch.TextChanged += new System.EventHandler(this.txtSearch_TextChanged);
 
@@ -131,6 +132,7 @@ namespace ClinicManagementSystem.Forms
             this.cmbFilterSpecialty.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.cmbFilterSpecialty.Location = new System.Drawing.Point(410, 26);
             this.cmbFilterSpecialty.Size = new System.Drawing.Size(160, 25);
+            this.cmbFilterSpecialty.TabIndex = 1;
             this.cmbFilterSpecialty.SelectedIndexChanged += new System.EventHandler(this.cmbFilterSpecialty_SelectedIndexChanged);
 
             // btnClearSearch
@@ -140,17 +142,19 @@ namespace ClinicManagementSystem.Forms
             this.btnClearSearch.ForeColor = System.Drawing.Color.FromArgb(60, 60, 60);
             this.btnClearSearch.Location = new System.Drawing.Point(578, 25);
             this.btnClearSearch.Size = new System.Drawing.Size(60, 27);
+            this.btnClearSearch.TabIndex = 2;
             this.btnClearSearch.Text = "Reset";
             this.btnClearSearch.FlatAppearance.BorderColor = System.Drawing.Color.LightGray;
             this.btnClearSearch.Click += new System.EventHandler(this.btnClearSearch_Click);
 
             // btnNew
-            this.btnNew.BackColor = System.Drawing.Color.FromArgb(22, 160, 133);
+            this.btnNew.BackColor = System.Drawing.Color.FromArgb(15, 118, 110);
             this.btnNew.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnNew.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
             this.btnNew.ForeColor = System.Drawing.Color.White;
             this.btnNew.Location = new System.Drawing.Point(650, 24);
             this.btnNew.Size = new System.Drawing.Size(110, 29);
+            this.btnNew.TabIndex = 3;
             this.btnNew.Text = "Add Doctor";
             this.btnNew.FlatAppearance.BorderSize = 0;
             this.btnNew.Click += new System.EventHandler(this.btnNew_Click);
@@ -162,6 +166,7 @@ namespace ClinicManagementSystem.Forms
             this.btnRefresh.ForeColor = System.Drawing.Color.White;
             this.btnRefresh.Location = new System.Drawing.Point(768, 24);
             this.btnRefresh.Size = new System.Drawing.Size(80, 29);
+            this.btnRefresh.TabIndex = 4;
             this.btnRefresh.Text = "Refresh";
             this.btnRefresh.FlatAppearance.BorderSize = 0;
             this.btnRefresh.Click += new System.EventHandler(this.btnRefresh_Click);
@@ -187,7 +192,7 @@ namespace ClinicManagementSystem.Forms
             this.dgvDoctors.RowHeadersVisible = false;
             this.dgvDoctors.Dock = System.Windows.Forms.DockStyle.Fill;
 
-            dataGridViewCellStyle1.BackColor = System.Drawing.Color.FromArgb(44, 62, 80);
+            dataGridViewCellStyle1.BackColor = System.Drawing.Color.FromArgb(30, 41, 59);
             dataGridViewCellStyle1.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
             dataGridViewCellStyle1.ForeColor = System.Drawing.Color.White;
             dataGridViewCellStyle1.Padding = new System.Windows.Forms.Padding(6, 6, 6, 6);
@@ -195,7 +200,7 @@ namespace ClinicManagementSystem.Forms
             this.dgvDoctors.ColumnHeadersHeight = 36;
             this.dgvDoctors.EnableHeadersVisualStyles = false;
 
-            dataGridViewCellStyle2.BackColor = System.Drawing.Color.FromArgb(249, 250, 252);
+            dataGridViewCellStyle2.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.dgvDoctors.AlternatingRowsDefaultCellStyle = dataGridViewCellStyle2;
             this.dgvDoctors.RowTemplate.Height = 30;
             this.dgvDoctors.SelectionChanged += new System.EventHandler(this.dgvDoctors_SelectionChanged);
@@ -243,7 +248,7 @@ namespace ClinicManagementSystem.Forms
 
             // Form Title
             this.lblFormTitle.Font = new System.Drawing.Font("Segoe UI", 11.5F, System.Drawing.FontStyle.Bold);
-            this.lblFormTitle.ForeColor = System.Drawing.Color.FromArgb(22, 160, 133);
+            this.lblFormTitle.ForeColor = System.Drawing.Color.FromArgb(15, 118, 110);
             this.lblFormTitle.Location = new System.Drawing.Point(18, 12);
             this.lblFormTitle.Size = new System.Drawing.Size(290, 28);
             this.lblFormTitle.Text = "Add New Doctor";
@@ -261,6 +266,7 @@ namespace ClinicManagementSystem.Forms
             this.txtName.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.txtName.Location = new System.Drawing.Point(18, y);
             this.txtName.Size = new System.Drawing.Size(280, 25);
+            this.txtName.TabIndex = 0;
             y += 34;
 
             // Specialty
@@ -274,6 +280,7 @@ namespace ClinicManagementSystem.Forms
             this.cmbSpecialty.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.cmbSpecialty.Location = new System.Drawing.Point(18, y);
             this.cmbSpecialty.Size = new System.Drawing.Size(280, 25);
+            this.cmbSpecialty.TabIndex = 1;
             y += 34;
 
             // Phone
@@ -287,6 +294,7 @@ namespace ClinicManagementSystem.Forms
             this.txtPhone.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.txtPhone.Location = new System.Drawing.Point(18, y);
             this.txtPhone.Size = new System.Drawing.Size(280, 25);
+            this.txtPhone.TabIndex = 2;
             y += 34;
 
             // Email
@@ -300,6 +308,7 @@ namespace ClinicManagementSystem.Forms
             this.txtEmail.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.txtEmail.Location = new System.Drawing.Point(18, y);
             this.txtEmail.Size = new System.Drawing.Size(280, 25);
+            this.txtEmail.TabIndex = 3;
             y += 34;
 
             // Working Days
@@ -313,6 +322,7 @@ namespace ClinicManagementSystem.Forms
             this.txtWorkDays.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.txtWorkDays.Location = new System.Drawing.Point(18, y);
             this.txtWorkDays.Size = new System.Drawing.Size(280, 25);
+            this.txtWorkDays.TabIndex = 4;
             y += 34;
 
             // Fee
@@ -326,15 +336,17 @@ namespace ClinicManagementSystem.Forms
             this.txtFee.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.txtFee.Location = new System.Drawing.Point(18, y);
             this.txtFee.Size = new System.Drawing.Size(280, 25);
+            this.txtFee.TabIndex = 5;
             y += 42;
 
             // Save Button
-            this.btnSave.BackColor = System.Drawing.Color.FromArgb(22, 160, 133);
+            this.btnSave.BackColor = System.Drawing.Color.FromArgb(15, 118, 110);
             this.btnSave.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnSave.Font = new System.Drawing.Font("Segoe UI", 9.5F, System.Drawing.FontStyle.Bold);
             this.btnSave.ForeColor = System.Drawing.Color.White;
             this.btnSave.Location = new System.Drawing.Point(18, y);
             this.btnSave.Size = new System.Drawing.Size(140, 36);
+            this.btnSave.TabIndex = 6;
             this.btnSave.Text = "Save Doctor";
             this.btnSave.FlatAppearance.BorderSize = 0;
             this.btnSave.Click += new System.EventHandler(this.btnSave_Click);
@@ -346,6 +358,7 @@ namespace ClinicManagementSystem.Forms
             this.btnDelete.ForeColor = System.Drawing.Color.White;
             this.btnDelete.Location = new System.Drawing.Point(164, y);
             this.btnDelete.Size = new System.Drawing.Size(65, 36);
+            this.btnDelete.TabIndex = 7;
             this.btnDelete.Text = "Delete";
             this.btnDelete.FlatAppearance.BorderSize = 0;
             this.btnDelete.Enabled = false;
@@ -358,9 +371,7 @@ namespace ClinicManagementSystem.Forms
             this.btnCancel.ForeColor = System.Drawing.Color.FromArgb(70, 70, 70);
             this.btnCancel.Location = new System.Drawing.Point(234, y);
             this.btnCancel.Size = new System.Drawing.Size(64, 36);
-            this.btnCancel.Text = "Cancel";
-            this.btnCancel.FlatAppearance.BorderColor = System.Drawing.Color.LightGray;
-            this.btnCancel.Click += new System.EventHandler(this.btnNew_Click);
+            this.btnCancel.TabIndex = 8;
 
             this.pnlForm.Controls.AddRange(new System.Windows.Forms.Control[] {
                 this.lblFormTitle,

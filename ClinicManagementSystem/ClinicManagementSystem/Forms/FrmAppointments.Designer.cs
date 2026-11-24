@@ -78,9 +78,9 @@ namespace ClinicManagementSystem.Forms
 
             this.lblPageTitle.AutoSize = true;
             this.lblPageTitle.Font = new System.Drawing.Font("Segoe UI", 13F, System.Drawing.FontStyle.Bold);
-            this.lblPageTitle.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
+            this.lblPageTitle.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
             this.lblPageTitle.Location = new System.Drawing.Point(12, 20);
-            this.lblPageTitle.Text = "Appointments Booking & Cancellation";
+            this.lblPageTitle.Text = "Appointments Booking && Cancellation";
 
             this.lblSearchLbl.AutoSize = true;
             this.lblSearchLbl.Font = new System.Drawing.Font("Segoe UI", 8F);
@@ -91,6 +91,7 @@ namespace ClinicManagementSystem.Forms
             this.txtSearch.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.txtSearch.Location = new System.Drawing.Point(312, 26);
             this.txtSearch.Size = new System.Drawing.Size(165, 25);
+            this.txtSearch.TabIndex = 0;
             this.txtSearch.PlaceholderText = "Patient or Doctor name...";
             this.txtSearch.TextChanged += new System.EventHandler(this.txtSearch_TextChanged);
 
@@ -103,15 +104,18 @@ namespace ClinicManagementSystem.Forms
             this.cmbFilterStatus.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.cmbFilterStatus.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.cmbFilterStatus.Items.AddRange(new object[] {
-                "All Statuses", "Scheduled", "Waiting", "Completed", "Cancelled" });
+                "All Statuses", "Scheduled", "Waiting", "In Consultation", "Completed", "Cancelled" });
             this.cmbFilterStatus.SelectedIndex = 0;
             this.cmbFilterStatus.Location = new System.Drawing.Point(486, 26);
             this.cmbFilterStatus.Size = new System.Drawing.Size(120, 25);
+            this.cmbFilterStatus.TabIndex = 1;
             this.cmbFilterStatus.SelectedIndexChanged += new System.EventHandler(this.cmbFilterStatus_SelectedIndexChanged);
 
             this.chkFilterDate.AutoSize = true;
             this.chkFilterDate.Font = new System.Drawing.Font("Segoe UI", 8.5F);
             this.chkFilterDate.Location = new System.Drawing.Point(614, 29);
+            this.chkFilterDate.Size = new System.Drawing.Size(50, 20);
+            this.chkFilterDate.TabIndex = 2;
             this.chkFilterDate.Text = "Date:";
             this.chkFilterDate.CheckedChanged += new System.EventHandler(this.chkFilterDate_CheckedChanged);
 
@@ -119,6 +123,7 @@ namespace ClinicManagementSystem.Forms
             this.dtpFilterDate.Format = System.Windows.Forms.DateTimePickerFormat.Short;
             this.dtpFilterDate.Location = new System.Drawing.Point(658, 26);
             this.dtpFilterDate.Size = new System.Drawing.Size(105, 25);
+            this.dtpFilterDate.TabIndex = 3;
             this.dtpFilterDate.Enabled = false;
             this.dtpFilterDate.ValueChanged += new System.EventHandler(this.dtpFilterDate_ValueChanged);
 
@@ -128,16 +133,18 @@ namespace ClinicManagementSystem.Forms
             this.btnResetFilter.ForeColor = System.Drawing.Color.FromArgb(60, 60, 60);
             this.btnResetFilter.Location = new System.Drawing.Point(770, 25);
             this.btnResetFilter.Size = new System.Drawing.Size(55, 27);
+            this.btnResetFilter.TabIndex = 4;
             this.btnResetFilter.Text = "Reset";
             this.btnResetFilter.FlatAppearance.BorderColor = System.Drawing.Color.LightGray;
             this.btnResetFilter.Click += new System.EventHandler(this.btnResetFilter_Click);
 
-            this.btnBookAppointment.BackColor = System.Drawing.Color.FromArgb(22, 160, 133);
+            this.btnBookAppointment.BackColor = System.Drawing.Color.FromArgb(15, 118, 110);
             this.btnBookAppointment.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnBookAppointment.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
             this.btnBookAppointment.ForeColor = System.Drawing.Color.White;
             this.btnBookAppointment.Location = new System.Drawing.Point(832, 24);
             this.btnBookAppointment.Size = new System.Drawing.Size(140, 29);
+            this.btnBookAppointment.TabIndex = 5;
             this.btnBookAppointment.Text = "Book Appointment";
             this.btnBookAppointment.FlatAppearance.BorderSize = 0;
             this.btnBookAppointment.Click += new System.EventHandler(this.btnBookAppointment_Click);
@@ -148,11 +155,18 @@ namespace ClinicManagementSystem.Forms
             this.btnCancelSelected.ForeColor = System.Drawing.Color.White;
             this.btnCancelSelected.Location = new System.Drawing.Point(978, 24);
             this.btnCancelSelected.Size = new System.Drawing.Size(120, 29);
+            this.btnCancelSelected.TabIndex = 6;
             this.btnCancelSelected.Text = "Cancel Selected";
             this.btnCancelSelected.FlatAppearance.BorderSize = 0;
             this.btnCancelSelected.Click += new System.EventHandler(this.btnCancelSelected_Click);
 
             this.btnRefresh.BackColor = System.Drawing.Color.FromArgb(52, 152, 219);
+            this.btnRefresh.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.btnRefresh.Font = new System.Drawing.Font("Segoe UI", 9F);
+            this.btnRefresh.ForeColor = System.Drawing.Color.White;
+            this.btnRefresh.Location = new System.Drawing.Point(1104, 24);
+            this.btnRefresh.Size = new System.Drawing.Size(80, 29);
+            this.btnRefresh.TabIndex = 7;
             this.btnRefresh.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnRefresh.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.btnRefresh.ForeColor = System.Drawing.Color.White;
@@ -182,7 +196,7 @@ namespace ClinicManagementSystem.Forms
             this.dgvAppointments.RowHeadersVisible = false;
             this.dgvAppointments.Dock = System.Windows.Forms.DockStyle.Fill;
 
-            hdrStyle.BackColor = System.Drawing.Color.FromArgb(44, 62, 80);
+            hdrStyle.BackColor = System.Drawing.Color.FromArgb(30, 41, 59);
             hdrStyle.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
             hdrStyle.ForeColor = System.Drawing.Color.White;
             hdrStyle.Padding = new System.Windows.Forms.Padding(6);
@@ -190,7 +204,7 @@ namespace ClinicManagementSystem.Forms
             this.dgvAppointments.ColumnHeadersHeight = 36;
             this.dgvAppointments.EnableHeadersVisualStyles = false;
 
-            altStyle.BackColor = System.Drawing.Color.FromArgb(249, 250, 252);
+            altStyle.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.dgvAppointments.AlternatingRowsDefaultCellStyle = altStyle;
             this.dgvAppointments.RowTemplate.Height = 30;
             this.dgvAppointments.SelectionChanged += new System.EventHandler(this.dgvAppointments_SelectionChanged);
@@ -217,7 +231,7 @@ namespace ClinicManagementSystem.Forms
             this.pnlBooking.Padding = new System.Windows.Forms.Padding(16, 12, 16, 12);
 
             this.lblBookingTitle.Font = new System.Drawing.Font("Segoe UI", 11F, System.Drawing.FontStyle.Bold);
-            this.lblBookingTitle.ForeColor = System.Drawing.Color.FromArgb(22, 160, 133);
+            this.lblBookingTitle.ForeColor = System.Drawing.Color.FromArgb(15, 118, 110);
             this.lblBookingTitle.Location = new System.Drawing.Point(16, 10);
             this.lblBookingTitle.Size = new System.Drawing.Size(285, 28);
             this.lblBookingTitle.Text = "Book / Edit Appointment";
@@ -232,12 +246,10 @@ namespace ClinicManagementSystem.Forms
 
             this.cmbPatient.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.cmbPatient.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cmbPatient.Items.AddRange(new object[] {
-                "Ahmed Hassan El-Sayed", "Fatma Ibrahim Khalil", "Mohamed Ramadan Farouq",
-                "Nour El-Din Abdallah", "Sara Mahmoud El-Hefny", "Khaled Mostafa El-Attar",
-                "Rania Adel Hassan", "Omar Fathy Ibrahim", "Dina Samir Khalifa", "Walid Nasser El-Din"
-            });
-            this.cmbPatient.Location = new System.Drawing.Point(16, y); this.cmbPatient.Size = new System.Drawing.Size(285, 25); y += 34;
+            // Items are loaded from SQLite at runtime (FrmAppointments.LoadLookupsAsync)
+            this.cmbPatient.Location = new System.Drawing.Point(16, y); this.cmbPatient.Size = new System.Drawing.Size(285, 25);
+            this.cmbPatient.TabIndex = 0;
+            y += 34;
 
             // Doctor
             this.lblDoctorLbl.Text = "Select Doctor *";
@@ -247,13 +259,10 @@ namespace ClinicManagementSystem.Forms
 
             this.cmbDoctor.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.cmbDoctor.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cmbDoctor.Items.AddRange(new object[] {
-                "Dr. Tarek El-Gendy (Cardiology)", "Dr. Mona Abdel-Aziz (Pediatrics)",
-                "Dr. Youssef Mansour (Orthopedics)", "Dr. Heba El-Shazly (Dermatology)",
-                "Dr. Khaled Naguib (Internal Medicine)", "Dr. Amira Hassan (Neurology)",
-                "Dr. Samy El-Sherif (Gynecology)", "Dr. Randa Fawzy (Ophthalmology)"
-            });
-            this.cmbDoctor.Location = new System.Drawing.Point(16, y); this.cmbDoctor.Size = new System.Drawing.Size(285, 25); y += 34;
+            // Items are loaded from SQLite at runtime (FrmAppointments.LoadLookupsAsync)
+            this.cmbDoctor.Location = new System.Drawing.Point(16, y); this.cmbDoctor.Size = new System.Drawing.Size(285, 25);
+            this.cmbDoctor.TabIndex = 1;
+            y += 34;
 
             // Appointment Date
             this.lblDateLbl.Text = "Appointment Date *";
@@ -263,8 +272,9 @@ namespace ClinicManagementSystem.Forms
 
             this.dtpAppointmentDate.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.dtpAppointmentDate.Format = System.Windows.Forms.DateTimePickerFormat.Short;
-            this.dtpAppointmentDate.MinDate = System.DateTime.Today;
-            this.dtpAppointmentDate.Location = new System.Drawing.Point(16, y); this.dtpAppointmentDate.Size = new System.Drawing.Size(285, 25); y += 34;
+            this.dtpAppointmentDate.Location = new System.Drawing.Point(16, y); this.dtpAppointmentDate.Size = new System.Drawing.Size(285, 25);
+            this.dtpAppointmentDate.TabIndex = 2;
+            y += 34;
 
             // Time Slot
             this.lblTimeLbl.Text = "Time Slot *";
@@ -277,7 +287,9 @@ namespace ClinicManagementSystem.Forms
             this.cmbTimeSlot.Items.AddRange(new object[] {
                 "09:00 AM", "09:30 AM", "10:00 AM", "11:00 AM", "01:00 PM", "02:30 PM", "04:00 PM" });
             this.cmbTimeSlot.SelectedIndex = 0;
-            this.cmbTimeSlot.Location = new System.Drawing.Point(16, y); this.cmbTimeSlot.Size = new System.Drawing.Size(285, 25); y += 34;
+            this.cmbTimeSlot.Location = new System.Drawing.Point(16, y); this.cmbTimeSlot.Size = new System.Drawing.Size(285, 25);
+            this.cmbTimeSlot.TabIndex = 3;
+            y += 34;
 
             // Status
             this.lblStatusBookLbl.Text = "Appointment Status *";
@@ -287,9 +299,11 @@ namespace ClinicManagementSystem.Forms
 
             this.cmbStatus.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.cmbStatus.Font = new System.Drawing.Font("Segoe UI", 9.5F);
-            this.cmbStatus.Items.AddRange(new object[] { "Scheduled", "Waiting", "Completed", "Cancelled" });
+            this.cmbStatus.Items.AddRange(new object[] { "Scheduled", "Waiting", "In Consultation", "Completed", "Cancelled" });
             this.cmbStatus.SelectedIndex = 0;
-            this.cmbStatus.Location = new System.Drawing.Point(16, y); this.cmbStatus.Size = new System.Drawing.Size(285, 25); y += 34;
+            this.cmbStatus.Location = new System.Drawing.Point(16, y); this.cmbStatus.Size = new System.Drawing.Size(285, 25);
+            this.cmbStatus.TabIndex = 4;
+            y += 34;
 
             // Notes
             this.lblNotesLbl.Text = "Reason for Visit / Notes";
@@ -300,15 +314,18 @@ namespace ClinicManagementSystem.Forms
             this.txtNotes.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.txtNotes.Multiline = true;
             this.txtNotes.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
-            this.txtNotes.Location = new System.Drawing.Point(16, y); this.txtNotes.Size = new System.Drawing.Size(285, 55); y += 65;
+            this.txtNotes.Location = new System.Drawing.Point(16, y); this.txtNotes.Size = new System.Drawing.Size(285, 55);
+            this.txtNotes.TabIndex = 5;
+            y += 65;
 
             // Confirm Booking
-            this.btnConfirmBooking.BackColor = System.Drawing.Color.FromArgb(22, 160, 133);
+            this.btnConfirmBooking.BackColor = System.Drawing.Color.FromArgb(15, 118, 110);
             this.btnConfirmBooking.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnConfirmBooking.Font = new System.Drawing.Font("Segoe UI", 9.5F, System.Drawing.FontStyle.Bold);
             this.btnConfirmBooking.ForeColor = System.Drawing.Color.White;
             this.btnConfirmBooking.Location = new System.Drawing.Point(16, y);
             this.btnConfirmBooking.Size = new System.Drawing.Size(165, 36);
+            this.btnConfirmBooking.TabIndex = 6;
             this.btnConfirmBooking.Text = "Confirm Booking";
             this.btnConfirmBooking.FlatAppearance.BorderSize = 0;
             this.btnConfirmBooking.Click += new System.EventHandler(this.btnConfirmBooking_Click);
@@ -319,6 +336,7 @@ namespace ClinicManagementSystem.Forms
             this.btnCancelBooking.ForeColor = System.Drawing.Color.White;
             this.btnCancelBooking.Location = new System.Drawing.Point(186, y);
             this.btnCancelBooking.Size = new System.Drawing.Size(55, 36);
+            this.btnCancelBooking.TabIndex = 7;
             this.btnCancelBooking.Text = "Cancel";
             this.btnCancelBooking.FlatAppearance.BorderSize = 0;
             this.btnCancelBooking.Click += new System.EventHandler(this.btnCancelBooking_Click);
@@ -329,6 +347,7 @@ namespace ClinicManagementSystem.Forms
             this.btnClearBooking.ForeColor = System.Drawing.Color.White;
             this.btnClearBooking.Location = new System.Drawing.Point(246, y);
             this.btnClearBooking.Size = new System.Drawing.Size(55, 36);
+            this.btnClearBooking.TabIndex = 8;
             this.btnClearBooking.Text = "Clear";
             this.btnClearBooking.FlatAppearance.BorderSize = 0;
             this.btnClearBooking.Click += new System.EventHandler(this.btnClearBooking_Click);
@@ -347,7 +366,7 @@ namespace ClinicManagementSystem.Forms
             // FrmAppointments
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.BackColor = System.Drawing.Color.FromArgb(245, 247, 250);
+            this.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.ClientSize = new System.Drawing.Size(1200, 580);
             this.Controls.Add(this.dgvAppointments);
             this.Controls.Add(this.pnlBooking);

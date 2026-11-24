@@ -23,6 +23,8 @@ namespace ClinicManagementSystem.Forms
 
         private async void FrmDoctors_Load(object sender, EventArgs e)
         {
+            if (DesignMode) return;
+
             await LoadSpecialtiesAsync();
             await LoadDoctorsAsync();
         }

@@ -17,7 +17,7 @@ namespace ClinicManagementSystem.Forms
             System.Windows.Forms.DataGridViewCellStyle hdrStyle = new System.Windows.Forms.DataGridViewCellStyle();
             System.Windows.Forms.DataGridViewCellStyle altStyle = new System.Windows.Forms.DataGridViewCellStyle();
 
-            this.pnlSummaryCards    = new System.Windows.Forms.Panel();
+            this.tlpQueueKpis       = new System.Windows.Forms.TableLayoutPanel();
             this.pnlCardWaiting     = new System.Windows.Forms.Panel();
             this.lblWaitingIcon     = new System.Windows.Forms.Label();
             this.lblWaitingTitle    = new System.Windows.Forms.Label();
@@ -33,11 +33,15 @@ namespace ClinicManagementSystem.Forms
 
             this.pnlTop             = new System.Windows.Forms.Panel();
             this.lblPageTitle       = new System.Windows.Forms.Label();
+            this.flpActions         = new System.Windows.Forms.FlowLayoutPanel();
+            this.btnCheckIn         = new System.Windows.Forms.Button();
+            this.btnRefreshQueue    = new System.Windows.Forms.Button();
             this.btnCallNext        = new System.Windows.Forms.Button();
             this.btnMarkInRoom      = new System.Windows.Forms.Button();
             this.btnMarkCompleted   = new System.Windows.Forms.Button();
             this.btnSendNotification = new System.Windows.Forms.Button();
 
+            this.pnlGridHost        = new System.Windows.Forms.Panel();
             this.dgvWaitingQueue    = new System.Windows.Forms.DataGridView();
             this.colTicket          = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colPatient         = new System.Windows.Forms.DataGridViewTextBoxColumn();
@@ -50,178 +54,163 @@ namespace ClinicManagementSystem.Forms
             this.lblTicketHeader    = new System.Windows.Forms.Label();
             this.pnlTicketPreview   = new System.Windows.Forms.Panel();
 
-            this.pnlSummaryCards.SuspendLayout();
+            this.tlpQueueKpis.SuspendLayout();
             this.pnlCardWaiting.SuspendLayout();
             this.pnlCardInConsult.SuspendLayout();
             this.pnlCardCompleted.SuspendLayout();
             this.pnlTop.SuspendLayout();
+            this.flpActions.SuspendLayout();
+            this.pnlGridHost.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dgvWaitingQueue)).BeginInit();
             this.pnlRight.SuspendLayout();
             this.SuspendLayout();
 
-            // Summary Cards Panel
-            this.pnlSummaryCards.BackColor = System.Drawing.Color.FromArgb(245, 247, 250);
-            this.pnlSummaryCards.Dock = System.Windows.Forms.DockStyle.Top;
-            this.pnlSummaryCards.Height = 95;
-            this.pnlSummaryCards.Padding = new System.Windows.Forms.Padding(16, 10, 16, 10);
-            this.pnlSummaryCards.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.pnlCardWaiting, this.pnlCardInConsult, this.pnlCardCompleted
-            });
+            // ── KPI cards: 3 equal columns, edges at 16px from both sides ──────
+            this.tlpQueueKpis.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
+            this.tlpQueueKpis.Dock = System.Windows.Forms.DockStyle.Top;
+            this.tlpQueueKpis.Height = 95;
+            this.tlpQueueKpis.Padding = new System.Windows.Forms.Padding(12, 10, 12, 10);
+            this.tlpQueueKpis.ColumnCount = 3;
+            this.tlpQueueKpis.RowCount = 1;
+            this.tlpQueueKpis.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.33F));
+            this.tlpQueueKpis.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.33F));
+            this.tlpQueueKpis.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.34F));
+            this.tlpQueueKpis.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this.tlpQueueKpis.Name = "tlpQueueKpis";
 
-            // Card: Currently Waiting
-            this.pnlCardWaiting.BackColor = System.Drawing.Color.White;
-            this.pnlCardWaiting.Location = new System.Drawing.Point(16, 10);
-            this.pnlCardWaiting.Size = new System.Drawing.Size(220, 72);
-            this.pnlCardWaiting.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblWaitingIcon, this.lblWaitingTitle, this.lblWaitingCount
-            });
+            System.Action<System.Windows.Forms.Panel, System.Windows.Forms.Label, System.Windows.Forms.Label, System.Windows.Forms.Label,
+                          string, string, string, float, System.Drawing.Color, int> buildCard =
+            (panel, iconLbl, titleLbl, valLbl, icon, title, val, valFontSize, color, col) =>
+            {
+                const System.Windows.Forms.AnchorStyles stretch =
+                    System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
 
-            this.lblWaitingIcon.Font = new System.Drawing.Font("Segoe UI", 12F, System.Drawing.FontStyle.Bold);
-            this.lblWaitingIcon.ForeColor = System.Drawing.Color.FromArgb(230, 126, 34);
-            this.lblWaitingIcon.Location = new System.Drawing.Point(10, 15);
-            this.lblWaitingIcon.Size = new System.Drawing.Size(45, 40);
-            this.lblWaitingIcon.Text = "WAIT";
+                panel.BackColor = System.Drawing.Color.White;
+                panel.Margin = new System.Windows.Forms.Padding(4);
+                panel.Size = new System.Drawing.Size(380, 67);
 
-            this.lblWaitingTitle.Font = new System.Drawing.Font("Segoe UI", 8F, System.Drawing.FontStyle.Bold);
-            this.lblWaitingTitle.ForeColor = System.Drawing.Color.Gray;
-            this.lblWaitingTitle.Location = new System.Drawing.Point(60, 10);
-            this.lblWaitingTitle.Size = new System.Drawing.Size(150, 18);
-            this.lblWaitingTitle.Text = "CURRENTLY WAITING";
+                // Badge wide enough that "DONE" never wraps
+                iconLbl.AutoSize = false;
+                iconLbl.Font = new System.Drawing.Font("Segoe UI", 12F, System.Drawing.FontStyle.Bold);
+                iconLbl.ForeColor = color;
+                iconLbl.Location = new System.Drawing.Point(8, 14);
+                iconLbl.Size = new System.Drawing.Size(64, 40);
+                iconLbl.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+                iconLbl.Text = icon;
 
-            this.lblWaitingCount.Font = new System.Drawing.Font("Segoe UI", 16F, System.Drawing.FontStyle.Bold);
-            this.lblWaitingCount.ForeColor = System.Drawing.Color.FromArgb(230, 126, 34);
-            this.lblWaitingCount.Location = new System.Drawing.Point(60, 30);
-            this.lblWaitingCount.Size = new System.Drawing.Size(150, 30);
-            this.lblWaitingCount.Text = "4 Patients";
+                titleLbl.Font = new System.Drawing.Font("Segoe UI", 8F, System.Drawing.FontStyle.Bold);
+                titleLbl.ForeColor = System.Drawing.Color.Gray;
+                titleLbl.Location = new System.Drawing.Point(78, 8);
+                titleLbl.Size = new System.Drawing.Size(294, 18);
+                titleLbl.Anchor = stretch;
+                titleLbl.AutoEllipsis = true;
+                titleLbl.Text = title;
 
-            // Card: In Consultation
-            this.pnlCardInConsult.BackColor = System.Drawing.Color.White;
-            this.pnlCardInConsult.Location = new System.Drawing.Point(252, 10);
-            this.pnlCardInConsult.Size = new System.Drawing.Size(290, 72);
-            this.pnlCardInConsult.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblConsultIcon, this.lblConsultTitle, this.lblInConsultation
-            });
+                valLbl.Font = new System.Drawing.Font("Segoe UI", valFontSize, System.Drawing.FontStyle.Bold);
+                valLbl.ForeColor = color;
+                valLbl.Location = new System.Drawing.Point(78, 28);
+                valLbl.Size = new System.Drawing.Size(294, 32);
+                valLbl.Anchor = stretch;
+                valLbl.AutoEllipsis = true;
+                valLbl.Text = val;
 
-            this.lblConsultIcon.Font = new System.Drawing.Font("Segoe UI", 12F, System.Drawing.FontStyle.Bold);
-            this.lblConsultIcon.ForeColor = System.Drawing.Color.FromArgb(22, 160, 133);
-            this.lblConsultIcon.Location = new System.Drawing.Point(10, 15);
-            this.lblConsultIcon.Size = new System.Drawing.Size(45, 40);
-            this.lblConsultIcon.Text = "DOC";
+                panel.Controls.AddRange(new System.Windows.Forms.Control[] { iconLbl, titleLbl, valLbl });
+                panel.Dock = System.Windows.Forms.DockStyle.Fill;
+                this.tlpQueueKpis.Controls.Add(panel, col, 0);
+            };
 
-            this.lblConsultTitle.Font = new System.Drawing.Font("Segoe UI", 8F, System.Drawing.FontStyle.Bold);
-            this.lblConsultTitle.ForeColor = System.Drawing.Color.Gray;
-            this.lblConsultTitle.Location = new System.Drawing.Point(60, 10);
-            this.lblConsultTitle.Size = new System.Drawing.Size(220, 18);
-            this.lblConsultTitle.Text = "IN CONSULTATION";
+            buildCard(this.pnlCardWaiting,   this.lblWaitingIcon,   this.lblWaitingTitle,   this.lblWaitingCount,
+                      "WAIT", "CURRENTLY WAITING", "0 Patients", 16F, System.Drawing.Color.FromArgb(230, 126, 34), 0);
+            buildCard(this.pnlCardInConsult, this.lblConsultIcon,   this.lblConsultTitle,   this.lblInConsultation,
+                      "DOC",  "IN CONSULTATION",   "None",       10F, System.Drawing.Color.FromArgb(15, 118, 110), 1);
+            buildCard(this.pnlCardCompleted, this.lblCompletedIcon, this.lblCompletedTitle, this.lblCompletedCount,
+                      "DONE", "COMPLETED TODAY",   "0 Patients", 16F, System.Drawing.Color.FromArgb(39, 174, 96),  2);
 
-            this.lblInConsultation.Font = new System.Drawing.Font("Segoe UI", 10F, System.Drawing.FontStyle.Bold);
-            this.lblInConsultation.ForeColor = System.Drawing.Color.FromArgb(22, 160, 133);
-            this.lblInConsultation.Location = new System.Drawing.Point(60, 30);
-            this.lblInConsultation.Size = new System.Drawing.Size(220, 30);
-            this.lblInConsultation.Text = "Dr. Tarek El-Gendy - Room 2";
-
-            // Card: Completed Today
-            this.pnlCardCompleted.BackColor = System.Drawing.Color.White;
-            this.pnlCardCompleted.Location = new System.Drawing.Point(558, 10);
-            this.pnlCardCompleted.Size = new System.Drawing.Size(220, 72);
-            this.pnlCardCompleted.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblCompletedIcon, this.lblCompletedTitle, this.lblCompletedCount
-            });
-
-            this.lblCompletedIcon.Font = new System.Drawing.Font("Segoe UI", 12F, System.Drawing.FontStyle.Bold);
-            this.lblCompletedIcon.ForeColor = System.Drawing.Color.FromArgb(39, 174, 96);
-            this.lblCompletedIcon.Location = new System.Drawing.Point(10, 15);
-            this.lblCompletedIcon.Size = new System.Drawing.Size(45, 40);
-            this.lblCompletedIcon.Text = "DONE";
-
-            this.lblCompletedTitle.Font = new System.Drawing.Font("Segoe UI", 8F, System.Drawing.FontStyle.Bold);
-            this.lblCompletedTitle.ForeColor = System.Drawing.Color.Gray;
-            this.lblCompletedTitle.Location = new System.Drawing.Point(60, 10);
-            this.lblCompletedTitle.Size = new System.Drawing.Size(150, 18);
-            this.lblCompletedTitle.Text = "COMPLETED TODAY";
-
-            this.lblCompletedCount.Font = new System.Drawing.Font("Segoe UI", 16F, System.Drawing.FontStyle.Bold);
-            this.lblCompletedCount.ForeColor = System.Drawing.Color.FromArgb(39, 174, 96);
-            this.lblCompletedCount.Location = new System.Drawing.Point(60, 30);
-            this.lblCompletedCount.Size = new System.Drawing.Size(150, 30);
-            this.lblCompletedCount.Text = "12 Patients";
-
-            // pnlTop
+            // ── Title + action buttons row ─────────────────────────────────────
             this.pnlTop.BackColor = System.Drawing.Color.White;
             this.pnlTop.Dock = System.Windows.Forms.DockStyle.Top;
-            this.pnlTop.Height = 60;
-            this.pnlTop.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblPageTitle, this.btnCallNext, this.btnMarkInRoom,
-                this.btnMarkCompleted, this.btnSendNotification
-            });
+            this.pnlTop.Height = 56;
+            this.pnlTop.Controls.Add(this.flpActions);
+            this.pnlTop.Controls.Add(this.lblPageTitle);
 
             this.lblPageTitle.AutoSize = true;
             this.lblPageTitle.Font = new System.Drawing.Font("Segoe UI", 13F, System.Drawing.FontStyle.Bold);
-            this.lblPageTitle.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
-            this.lblPageTitle.Location = new System.Drawing.Point(12, 18);
+            this.lblPageTitle.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            this.lblPageTitle.Location = new System.Drawing.Point(14, 15);
             this.lblPageTitle.Text = "Live Waiting Room Queue";
 
-            this.btnCallNext.BackColor = System.Drawing.Color.FromArgb(22, 160, 133);
-            this.btnCallNext.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnCallNext.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            this.btnCallNext.ForeColor = System.Drawing.Color.White;
-            this.btnCallNext.Location = new System.Drawing.Point(310, 15);
-            this.btnCallNext.Size = new System.Drawing.Size(140, 30);
-            this.btnCallNext.Text = "Call Next Patient";
-            this.btnCallNext.FlatAppearance.BorderSize = 0;
-            this.btnCallNext.Click += new System.EventHandler(this.btnCallNext_Click);
+            // Buttons flow left-to-right and hug the right edge (16px from the border,
+            // same as the KPI cards and the ticket preview).
+            this.flpActions.AutoSize = true;
+            this.flpActions.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            this.flpActions.Dock = System.Windows.Forms.DockStyle.Right;
+            this.flpActions.FlowDirection = System.Windows.Forms.FlowDirection.LeftToRight;
+            this.flpActions.WrapContents = false;
+            this.flpActions.Padding = new System.Windows.Forms.Padding(0, 12, 13, 0);
+            this.flpActions.BackColor = System.Drawing.Color.White;
+            this.flpActions.Name = "flpActions";
 
-            this.btnMarkInRoom.BackColor = System.Drawing.Color.FromArgb(41, 128, 185);
-            this.btnMarkInRoom.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnMarkInRoom.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            this.btnMarkInRoom.ForeColor = System.Drawing.Color.White;
-            this.btnMarkInRoom.Location = new System.Drawing.Point(458, 15);
-            this.btnMarkInRoom.Size = new System.Drawing.Size(135, 30);
-            this.btnMarkInRoom.Text = "Mark In Consultation";
-            this.btnMarkInRoom.FlatAppearance.BorderSize = 0;
-            this.btnMarkInRoom.Click += new System.EventHandler(this.btnMarkInRoom_Click);
+            System.Action<System.Windows.Forms.Button, string, System.Drawing.Color, int, int> setupBtn =
+            (btn, text, color, width, tab) =>
+            {
+                btn.BackColor = color;
+                btn.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+                btn.FlatAppearance.BorderSize = 0;
+                btn.FlatAppearance.MouseOverBackColor = System.Windows.Forms.ControlPaint.Dark(color, 0.1f);
+                btn.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
+                btn.ForeColor = System.Drawing.Color.White;
+                btn.Cursor = System.Windows.Forms.Cursors.Hand;
+                btn.Margin = new System.Windows.Forms.Padding(3, 0, 3, 0);
+                btn.Size = new System.Drawing.Size(width, 32);
+                btn.TabIndex = tab;
+                btn.Text = text;
+                btn.UseVisualStyleBackColor = false;
+                this.flpActions.Controls.Add(btn);
+            };
 
-            this.btnMarkCompleted.BackColor = System.Drawing.Color.FromArgb(39, 174, 96);
-            this.btnMarkCompleted.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnMarkCompleted.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            this.btnMarkCompleted.ForeColor = System.Drawing.Color.White;
-            this.btnMarkCompleted.Location = new System.Drawing.Point(600, 15);
-            this.btnMarkCompleted.Size = new System.Drawing.Size(130, 30);
-            this.btnMarkCompleted.Text = "Mark Completed";
-            this.btnMarkCompleted.FlatAppearance.BorderSize = 0;
-            this.btnMarkCompleted.Click += new System.EventHandler(this.btnMarkCompleted_Click);
+            setupBtn(this.btnCheckIn,          "Check-In",        System.Drawing.Color.FromArgb(230, 126, 34), 100, 0);
+            setupBtn(this.btnCallNext,         "Call Next",       System.Drawing.Color.FromArgb(15, 118, 110), 100, 1);
+            setupBtn(this.btnMarkInRoom,       "In Consultation", System.Drawing.Color.FromArgb(37, 99, 235),  125, 2);
+            setupBtn(this.btnMarkCompleted,    "Complete",        System.Drawing.Color.FromArgb(22, 163, 74),  100, 3);
+            setupBtn(this.btnSendNotification, "Notify Doctor",   System.Drawing.Color.FromArgb(124, 58, 237), 115, 4);
+            setupBtn(this.btnRefreshQueue,     "Refresh",         System.Drawing.Color.FromArgb(2, 132, 199),  90,  5);
 
-            this.btnSendNotification.BackColor = System.Drawing.Color.FromArgb(142, 68, 173);
-            this.btnSendNotification.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnSendNotification.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            this.btnSendNotification.ForeColor = System.Drawing.Color.White;
-            this.btnSendNotification.Location = new System.Drawing.Point(737, 15);
-            this.btnSendNotification.Size = new System.Drawing.Size(185, 30);
-            this.btnSendNotification.Text = "Send Notification to Doctor";
-            this.btnSendNotification.FlatAppearance.BorderSize = 0;
+            this.btnCheckIn.Click          += new System.EventHandler(this.btnCheckIn_Click);
+            this.btnCallNext.Click         += new System.EventHandler(this.btnCallNext_Click);
+            this.btnMarkInRoom.Click       += new System.EventHandler(this.btnMarkInRoom_Click);
+            this.btnMarkCompleted.Click    += new System.EventHandler(this.btnMarkCompleted_Click);
             this.btnSendNotification.Click += new System.EventHandler(this.btnSendNotification_Click);
+            this.btnRefreshQueue.Click     += new System.EventHandler(this.btnRefreshQueue_Click);
 
-            // dgvWaitingQueue
+            // ── Queue grid (fills the left side; bottom edge matches the ticket preview) ──
+            this.pnlGridHost.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
+            this.pnlGridHost.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlGridHost.Padding = new System.Windows.Forms.Padding(16, 12, 4, 12);
+            this.pnlGridHost.Controls.Add(this.dgvWaitingQueue);
+            this.pnlGridHost.Name = "pnlGridHost";
+
             this.dgvWaitingQueue.AllowUserToAddRows = false;
             this.dgvWaitingQueue.AllowUserToDeleteRows = false;
+            this.dgvWaitingQueue.AllowUserToResizeRows = false;
             this.dgvWaitingQueue.ReadOnly = true;
             this.dgvWaitingQueue.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
             this.dgvWaitingQueue.MultiSelect = false;
             this.dgvWaitingQueue.AutoSizeColumnsMode = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.Fill;
             this.dgvWaitingQueue.BackgroundColor = System.Drawing.Color.White;
-            this.dgvWaitingQueue.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.dgvWaitingQueue.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.dgvWaitingQueue.RowHeadersVisible = false;
             this.dgvWaitingQueue.Dock = System.Windows.Forms.DockStyle.Fill;
 
-            hdrStyle.BackColor = System.Drawing.Color.FromArgb(44, 62, 80);
+            hdrStyle.BackColor = System.Drawing.Color.FromArgb(30, 41, 59);
             hdrStyle.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
             hdrStyle.ForeColor = System.Drawing.Color.White;
             hdrStyle.Padding = new System.Windows.Forms.Padding(6);
             this.dgvWaitingQueue.ColumnHeadersDefaultCellStyle = hdrStyle;
+            this.dgvWaitingQueue.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             this.dgvWaitingQueue.ColumnHeadersHeight = 36;
             this.dgvWaitingQueue.EnableHeadersVisualStyles = false;
 
-            altStyle.BackColor = System.Drawing.Color.FromArgb(249, 250, 252);
+            altStyle.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.dgvWaitingQueue.AlternatingRowsDefaultCellStyle = altStyle;
             this.dgvWaitingQueue.RowTemplate.Height = 30;
             this.dgvWaitingQueue.SelectionChanged += new System.EventHandler(this.dgvWaitingQueue_SelectionChanged);
@@ -238,52 +227,55 @@ namespace ClinicManagementSystem.Forms
                 this.colArrivalTime, this.colEstWait, this.colQueueStatus
             });
 
-            // Right Panel
-            this.pnlRight.BackColor = System.Drawing.Color.FromArgb(245, 247, 250);
+            // ── Right panel: ticket preview fills the full height ──────────────
+            this.pnlRight.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.pnlRight.Dock = System.Windows.Forms.DockStyle.Right;
             this.pnlRight.Width = 310;
-            this.pnlRight.Padding = new System.Windows.Forms.Padding(12);
-            this.pnlRight.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblTicketHeader, this.pnlTicketPreview
-            });
+            this.pnlRight.Padding = new System.Windows.Forms.Padding(8, 12, 16, 12);
+            // Order matters for docking: the header (Top) is docked before the preview (Fill).
+            this.pnlRight.Controls.Add(this.pnlTicketPreview);
+            this.pnlRight.Controls.Add(this.lblTicketHeader);
 
+            this.lblTicketHeader.Dock = System.Windows.Forms.DockStyle.Top;
+            this.lblTicketHeader.Height = 30;
             this.lblTicketHeader.Font = new System.Drawing.Font("Segoe UI", 10F, System.Drawing.FontStyle.Bold);
-            this.lblTicketHeader.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
-            this.lblTicketHeader.Location = new System.Drawing.Point(12, 12);
-            this.lblTicketHeader.Size = new System.Drawing.Size(286, 24);
+            this.lblTicketHeader.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            this.lblTicketHeader.TextAlign = System.Drawing.ContentAlignment.TopLeft;
             this.lblTicketHeader.Text = "Queue Ticket Preview";
 
-            this.pnlTicketPreview.BackColor = System.Drawing.Color.FromArgb(245, 247, 250);
+            this.pnlTicketPreview.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.pnlTicketPreview.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pnlTicketPreview.Location = new System.Drawing.Point(12, 42);
-            this.pnlTicketPreview.Size = new System.Drawing.Size(284, 400);
+            this.pnlTicketPreview.Dock = System.Windows.Forms.DockStyle.Fill;
             this.pnlTicketPreview.Paint += new System.Windows.Forms.PaintEventHandler(this.pnlTicketPreview_Paint);
+            this.pnlTicketPreview.Resize += new System.EventHandler(this.pnlTicketPreview_Resize);
 
             // FrmWaitingQueue
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.BackColor = System.Drawing.Color.FromArgb(245, 247, 250);
+            this.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.ClientSize = new System.Drawing.Size(1200, 580);
-            this.Controls.Add(this.dgvWaitingQueue);
+            this.Controls.Add(this.pnlGridHost);
             this.Controls.Add(this.pnlRight);
             this.Controls.Add(this.pnlTop);
-            this.Controls.Add(this.pnlSummaryCards);
+            this.Controls.Add(this.tlpQueueKpis);
             this.Name = "FrmWaitingQueue";
             this.Text = "Waiting Room Queue";
             this.Load += new System.EventHandler(this.FrmWaitingQueue_Load);
 
-            this.pnlSummaryCards.ResumeLayout(false);
+            this.tlpQueueKpis.ResumeLayout(false);
             this.pnlCardWaiting.ResumeLayout(false);
             this.pnlCardInConsult.ResumeLayout(false);
             this.pnlCardCompleted.ResumeLayout(false);
+            this.flpActions.ResumeLayout(false);
             this.pnlTop.ResumeLayout(false);
             this.pnlTop.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dgvWaitingQueue)).EndInit();
+            this.pnlGridHost.ResumeLayout(false);
             this.pnlRight.ResumeLayout(false);
             this.ResumeLayout(false);
         }
 
-        private System.Windows.Forms.Panel pnlSummaryCards;
+        private System.Windows.Forms.TableLayoutPanel tlpQueueKpis;
         private System.Windows.Forms.Panel pnlCardWaiting;
         private System.Windows.Forms.Label lblWaitingIcon;
         private System.Windows.Forms.Label lblWaitingTitle;
@@ -299,11 +291,15 @@ namespace ClinicManagementSystem.Forms
 
         private System.Windows.Forms.Panel pnlTop;
         private System.Windows.Forms.Label lblPageTitle;
+        private System.Windows.Forms.FlowLayoutPanel flpActions;
+        private System.Windows.Forms.Button btnCheckIn;
+        private System.Windows.Forms.Button btnRefreshQueue;
         private System.Windows.Forms.Button btnCallNext;
         private System.Windows.Forms.Button btnMarkInRoom;
         private System.Windows.Forms.Button btnMarkCompleted;
         private System.Windows.Forms.Button btnSendNotification;
 
+        private System.Windows.Forms.Panel pnlGridHost;
         private System.Windows.Forms.DataGridView dgvWaitingQueue;
         private System.Windows.Forms.DataGridViewTextBoxColumn colTicket;
         private System.Windows.Forms.DataGridViewTextBoxColumn colPatient;

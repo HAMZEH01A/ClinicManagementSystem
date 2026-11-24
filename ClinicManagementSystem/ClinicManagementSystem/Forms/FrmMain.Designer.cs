@@ -1,4 +1,4 @@
-namespace ClinicManagementSystem.Forms
+﻿namespace ClinicManagementSystem.Forms
 {
     partial class FrmMain
     {
@@ -29,6 +29,7 @@ namespace ClinicManagementSystem.Forms
             this.btnNavQueue = new System.Windows.Forms.Button();
             this.btnNavReports = new System.Windows.Forms.Button();
             this.btnLogout = new System.Windows.Forms.Button();
+            this.btnHeaderLogout = new System.Windows.Forms.Button();
             this.pnlHeader = new System.Windows.Forms.Panel();
             this.lblHeaderClinic = new System.Windows.Forms.Label();
             this.lblCurrentDate = new System.Windows.Forms.Label();
@@ -38,32 +39,40 @@ namespace ClinicManagementSystem.Forms
             this.pnlDashboardHome = new System.Windows.Forms.Panel();
             this.lblDashGreeting = new System.Windows.Forms.Label();
             this.lblDashSubGreeting = new System.Windows.Forms.Label();
-            this.pnlCardDoctors = new System.Windows.Forms.Panel();
-            this.lblCardDocIcon = new System.Windows.Forms.Label();
-            this.lblCardDocTitle = new System.Windows.Forms.Label();
-            this.lblCardDocDesc = new System.Windows.Forms.Label();
-            this.btnCardDoctors = new System.Windows.Forms.Button();
-            this.pnlCardPatients = new System.Windows.Forms.Panel();
-            this.lblCardPatIcon = new System.Windows.Forms.Label();
-            this.lblCardPatTitle = new System.Windows.Forms.Label();
-            this.lblCardPatDesc = new System.Windows.Forms.Label();
-            this.btnCardPatients = new System.Windows.Forms.Button();
-            this.pnlCardInfo = new System.Windows.Forms.Panel();
-            this.lblCardInfoTitle = new System.Windows.Forms.Label();
-            this.lblCardInfoDesc = new System.Windows.Forms.Label();
+            this.pnlDashHeader = new System.Windows.Forms.Panel();
+            this.tlpDashKpis = new System.Windows.Forms.TableLayoutPanel();
+            this.lblKpiTodayTitle = new System.Windows.Forms.Label();
+            this.lblKpiTodayValue = new System.Windows.Forms.Label();
+            this.lblKpiWaitingTitle = new System.Windows.Forms.Label();
+            this.lblKpiWaitingValue = new System.Windows.Forms.Label();
+            this.lblKpiCompletedTitle = new System.Windows.Forms.Label();
+            this.lblKpiCompletedValue = new System.Windows.Forms.Label();
+            this.lblKpiTotalTitle = new System.Windows.Forms.Label();
+            this.lblKpiTotalValue = new System.Windows.Forms.Label();
+            this.tlpQuickActions = new System.Windows.Forms.TableLayoutPanel();
+            this.lblTodayHeader = new System.Windows.Forms.Label();
+            this.dgvTodayOverview = new System.Windows.Forms.DataGridView();
+            this.colTodaySlot = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this.colTodayPatient = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this.colTodayDoctor = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this.colTodayStatus = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.timerClock = new System.Windows.Forms.Timer(this.components);
+            this.lblNetStatus = new System.Windows.Forms.Label();
+            this.lblLiveBanner = new System.Windows.Forms.Label();
+            this.timerBanner = new System.Windows.Forms.Timer(this.components);
 
             this.pnlSidebar.SuspendLayout();
             this.pnlHeader.SuspendLayout();
             this.pnlMainContainer.SuspendLayout();
             this.pnlDashboardHome.SuspendLayout();
-            this.pnlCardDoctors.SuspendLayout();
-            this.pnlCardPatients.SuspendLayout();
-            this.pnlCardInfo.SuspendLayout();
+            this.pnlDashHeader.SuspendLayout();
+            this.tlpDashKpis.SuspendLayout();
+            this.tlpQuickActions.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.dgvTodayOverview)).BeginInit();
             this.SuspendLayout();
 
             // Sidebar Panel
-            this.pnlSidebar.BackColor = System.Drawing.Color.FromArgb(44, 62, 80);
+            this.pnlSidebar.BackColor = System.Drawing.Color.FromArgb(30, 41, 59);
             this.pnlSidebar.Dock = System.Windows.Forms.DockStyle.Left;
             this.pnlSidebar.Width = 230;
             this.pnlSidebar.Controls.AddRange(new System.Windows.Forms.Control[] {
@@ -96,11 +105,12 @@ namespace ClinicManagementSystem.Forms
             this.lblSidebarBrandSub.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.lblSidebarBrandSub.Text = "Clinic Management System v1.0";
 
-            this.pnlBrandDivider.BackColor = System.Drawing.Color.FromArgb(52, 73, 94);
+            this.pnlBrandDivider.BackColor = System.Drawing.Color.FromArgb(51, 65, 85);
             this.pnlBrandDivider.Location = new System.Drawing.Point(18, 68);
             this.pnlBrandDivider.Size = new System.Drawing.Size(194, 1);
 
             int btnY = 82;
+            int navTab = 0;
 
             // Section 1 Header
             this.lblNavSectionCore.Font = new System.Drawing.Font("Segoe UI", 7.5F, System.Drawing.FontStyle.Bold);
@@ -111,14 +121,15 @@ namespace ClinicManagementSystem.Forms
             btnY += 20;
 
             System.Action<System.Windows.Forms.Button, string, int> setupNav = (btn, text, yPos) => {
-                btn.BackColor = System.Drawing.Color.FromArgb(44, 62, 80);
+                btn.BackColor = System.Drawing.Color.FromArgb(30, 41, 59);
                 btn.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
                 btn.FlatAppearance.BorderSize = 0;
-                btn.FlatAppearance.MouseOverBackColor = System.Drawing.Color.FromArgb(52, 73, 94);
+                btn.FlatAppearance.MouseOverBackColor = System.Drawing.Color.FromArgb(51, 65, 85);
                 btn.Font = new System.Drawing.Font("Segoe UI", 9.5F);
                 btn.ForeColor = System.Drawing.Color.White;
                 btn.Location = new System.Drawing.Point(0, yPos);
                 btn.Size = new System.Drawing.Size(230, 42);
+                btn.TabIndex = navTab++;
                 btn.Text = text;
                 btn.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
                 btn.Padding = new System.Windows.Forms.Padding(18, 0, 0, 0);
@@ -152,19 +163,23 @@ namespace ClinicManagementSystem.Forms
             this.btnNavQueue.Click += new System.EventHandler(this.btnNavQueue_Click);
             btnY += 44;
 
-            setupNav(this.btnNavReports, "Reports & Statistics", btnY);
+            setupNav(this.btnNavReports, "Reports && Statistics", btnY);
             this.btnNavReports.Click += new System.EventHandler(this.btnNavReports_Click);
 
             // Logout Button
-            this.btnLogout.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.btnLogout.BackColor = System.Drawing.Color.FromArgb(192, 57, 43);
+            // Full-width Logout pinned to the bottom of the sidebar
+            this.btnLogout.Dock = System.Windows.Forms.DockStyle.Bottom;
+            this.btnLogout.Height = 45;
+            this.btnLogout.BackColor = System.Drawing.Color.FromArgb(185, 28, 28);
             this.btnLogout.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnLogout.FlatAppearance.BorderSize = 0;
+            this.btnLogout.FlatAppearance.MouseOverBackColor = System.Drawing.Color.FromArgb(220, 38, 38);
+            this.btnLogout.Cursor = System.Windows.Forms.Cursors.Hand;
+            this.btnLogout.UseVisualStyleBackColor = false;
             this.btnLogout.Font = new System.Drawing.Font("Segoe UI", 9.5F, System.Drawing.FontStyle.Bold);
             this.btnLogout.ForeColor = System.Drawing.Color.White;
-            this.btnLogout.Location = new System.Drawing.Point(18, 590);
-            this.btnLogout.Size = new System.Drawing.Size(194, 38);
-            this.btnLogout.Text = "Log Out";
+            this.btnLogout.TabIndex = navTab++;
+            this.btnLogout.Text = "Logout";
             this.btnLogout.Click += new System.EventHandler(this.btnLogout_Click);
 
             // Header Panel
@@ -176,18 +191,42 @@ namespace ClinicManagementSystem.Forms
                 this.lblHeaderClinic,
                 this.lblCurrentDate,
                 this.lblClock,
-                this.lblUserBadge
+                this.lblUserBadge,
+                this.btnHeaderLogout,
+                this.lblNetStatus
             });
+
+            this.lblNetStatus.AutoSize = false;
+            this.lblNetStatus.Font = new System.Drawing.Font("Segoe UI", 8F);
+            this.lblNetStatus.ForeColor = System.Drawing.Color.FromArgb(127, 140, 141);
+            this.lblNetStatus.Location = new System.Drawing.Point(270, 20);
+            this.lblNetStatus.Size = new System.Drawing.Size(170, 18);
+            this.lblNetStatus.Text = "Live alerts: starting...";
+
+            // Live notification banner (shown when a TCP CALL_PATIENT message arrives)
+            this.lblLiveBanner.BackColor = System.Drawing.Color.FromArgb(15, 118, 110);
+            this.lblLiveBanner.Dock = System.Windows.Forms.DockStyle.Top;
+            this.lblLiveBanner.Font = new System.Drawing.Font("Segoe UI", 11F, System.Drawing.FontStyle.Bold);
+            this.lblLiveBanner.ForeColor = System.Drawing.Color.White;
+            this.lblLiveBanner.Height = 40;
+            this.lblLiveBanner.Padding = new System.Windows.Forms.Padding(18, 0, 18, 0);
+            this.lblLiveBanner.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            this.lblLiveBanner.Cursor = System.Windows.Forms.Cursors.Hand;
+            this.lblLiveBanner.Visible = false;
+            this.lblLiveBanner.Click += new System.EventHandler(this.lblLiveBanner_Click);
+
+            this.timerBanner.Interval = 10000;
+            this.timerBanner.Tick += new System.EventHandler(this.timerBanner_Tick);
 
             this.lblHeaderClinic.AutoSize = true;
             this.lblHeaderClinic.Font = new System.Drawing.Font("Segoe UI", 11.5F, System.Drawing.FontStyle.Bold);
-            this.lblHeaderClinic.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
+            this.lblHeaderClinic.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
             this.lblHeaderClinic.Location = new System.Drawing.Point(18, 16);
             this.lblHeaderClinic.Text = "Doctor Appointment System";
 
             this.lblClock.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.lblClock.Font = new System.Drawing.Font("Segoe UI", 9.5F, System.Drawing.FontStyle.Bold);
-            this.lblClock.ForeColor = System.Drawing.Color.FromArgb(22, 160, 133);
+            this.lblClock.ForeColor = System.Drawing.Color.FromArgb(15, 118, 110);
             this.lblClock.Location = new System.Drawing.Point(620, 18);
             this.lblClock.Size = new System.Drawing.Size(95, 20);
             this.lblClock.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
@@ -202,136 +241,158 @@ namespace ClinicManagementSystem.Forms
             this.lblUserBadge.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.lblUserBadge.BackColor = System.Drawing.Color.FromArgb(236, 240, 241);
             this.lblUserBadge.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            this.lblUserBadge.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
-            this.lblUserBadge.Location = new System.Drawing.Point(730, 12);
+            this.lblUserBadge.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            this.lblUserBadge.Location = new System.Drawing.Point(630, 12);
             this.lblUserBadge.Size = new System.Drawing.Size(180, 30);
             this.lblUserBadge.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
 
+            // Header Log Out button (always visible, top-right)
+            this.btnHeaderLogout.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.btnHeaderLogout.BackColor = System.Drawing.Color.FromArgb(192, 57, 43);
+            this.btnHeaderLogout.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.btnHeaderLogout.FlatAppearance.BorderSize = 0;
+            this.btnHeaderLogout.FlatAppearance.MouseOverBackColor = System.Drawing.Color.FromArgb(169, 50, 38);
+            this.btnHeaderLogout.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
+            this.btnHeaderLogout.ForeColor = System.Drawing.Color.White;
+            this.btnHeaderLogout.Cursor = System.Windows.Forms.Cursors.Hand;
+            this.btnHeaderLogout.Location = new System.Drawing.Point(820, 12);
+            this.btnHeaderLogout.Size = new System.Drawing.Size(90, 30);
+            this.btnHeaderLogout.Name = "btnHeaderLogout";
+            this.btnHeaderLogout.Text = "Logout";
+            this.btnHeaderLogout.Click += new System.EventHandler(this.btnLogout_Click);
+
             // Main Content Container
-            this.pnlMainContainer.BackColor = System.Drawing.Color.FromArgb(245, 247, 250);
+            this.pnlMainContainer.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.pnlMainContainer.Dock = System.Windows.Forms.DockStyle.Fill;
             this.pnlMainContainer.Controls.Add(this.pnlDashboardHome);
 
-            // Dashboard Home Panel
-            this.pnlDashboardHome.BackColor = System.Drawing.Color.FromArgb(245, 247, 250);
+            // Dashboard Home Panel: docked top-to-bottom (header, KPI strip, quick actions, today's table)
+            this.pnlDashboardHome.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
             this.pnlDashboardHome.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.pnlDashboardHome.Padding = new System.Windows.Forms.Padding(30, 25, 30, 25);
-            this.pnlDashboardHome.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblDashGreeting,
-                this.lblDashSubGreeting,
-                this.pnlCardDoctors,
-                this.pnlCardPatients,
-                this.pnlCardInfo
-            });
+            this.pnlDashboardHome.Padding = new System.Windows.Forms.Padding(26, 18, 26, 20);
+            // Docking runs from the last control to the first, so the Fill grid is added first.
+            this.pnlDashboardHome.Controls.Add(this.dgvTodayOverview);
+            this.pnlDashboardHome.Controls.Add(this.lblTodayHeader);
+            this.pnlDashboardHome.Controls.Add(this.tlpQuickActions);
+            this.pnlDashboardHome.Controls.Add(this.tlpDashKpis);
+            this.pnlDashboardHome.Controls.Add(this.pnlDashHeader);
 
+            // Greeting header
+            this.pnlDashHeader.Dock = System.Windows.Forms.DockStyle.Top;
+            this.pnlDashHeader.Height = 66;
+            this.pnlDashHeader.Controls.Add(this.lblDashSubGreeting);
+            this.pnlDashHeader.Controls.Add(this.lblDashGreeting);
+
+            this.lblDashGreeting.AutoSize = true;
             this.lblDashGreeting.Font = new System.Drawing.Font("Segoe UI", 18F, System.Drawing.FontStyle.Bold);
-            this.lblDashGreeting.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
-            this.lblDashGreeting.Location = new System.Drawing.Point(30, 25);
-            this.lblDashGreeting.Size = new System.Drawing.Size(650, 36);
+            this.lblDashGreeting.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            this.lblDashGreeting.Location = new System.Drawing.Point(2, 0);
             this.lblDashGreeting.Text = "Welcome to Doctor Appointment System";
 
+            this.lblDashSubGreeting.AutoSize = true;
             this.lblDashSubGreeting.Font = new System.Drawing.Font("Segoe UI", 10F);
             this.lblDashSubGreeting.ForeColor = System.Drawing.Color.FromArgb(127, 140, 141);
-            this.lblDashSubGreeting.Location = new System.Drawing.Point(32, 63);
-            this.lblDashSubGreeting.Size = new System.Drawing.Size(700, 24);
+            this.lblDashSubGreeting.Location = new System.Drawing.Point(4, 38);
             this.lblDashSubGreeting.Text = "Overview of today's clinic activity and scheduled appointments.";
 
-            // Card 1: Doctors
-            this.pnlCardDoctors.BackColor = System.Drawing.Color.White;
-            this.pnlCardDoctors.Location = new System.Drawing.Point(34, 105);
-            this.pnlCardDoctors.Size = new System.Drawing.Size(300, 180);
-            this.pnlCardDoctors.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblCardDocIcon,
-                this.lblCardDocTitle,
-                this.lblCardDocDesc,
-                this.btnCardDoctors
+            // KPI strip: 4 equal columns
+            this.tlpDashKpis.Dock = System.Windows.Forms.DockStyle.Top;
+            this.tlpDashKpis.Height = 96;
+            this.tlpDashKpis.Padding = new System.Windows.Forms.Padding(0, 4, 0, 4);
+            this.tlpDashKpis.ColumnCount = 4;
+            this.tlpDashKpis.RowCount = 1;
+            for (int c = 0; c < 4; c++)
+                this.tlpDashKpis.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 25F));
+            this.tlpDashKpis.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this.tlpDashKpis.Name = "tlpDashKpis";
+
+            System.Action<System.Windows.Forms.Label, System.Windows.Forms.Label, string, System.Drawing.Color, int> buildKpi =
+            (titleLbl, valueLbl, title, accent, col) =>
+            {
+                var card = new System.Windows.Forms.Panel();
+                var stripe = new System.Windows.Forms.Panel();
+                card.BackColor = System.Drawing.Color.White;
+                card.Margin = new System.Windows.Forms.Padding(col == 0 ? 0 : 6, 0, col == 3 ? 0 : 6, 0);
+                card.Size = new System.Drawing.Size(220, 86);
+
+                stripe.BackColor = accent;
+                stripe.Dock = System.Windows.Forms.DockStyle.Left;
+                stripe.Width = 5;
+
+                titleLbl.Font = new System.Drawing.Font("Segoe UI", 8F, System.Drawing.FontStyle.Bold);
+                titleLbl.ForeColor = System.Drawing.Color.Gray;
+                titleLbl.Location = new System.Drawing.Point(18, 12);
+                titleLbl.Size = new System.Drawing.Size(196, 18);
+                titleLbl.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+                titleLbl.AutoEllipsis = true;
+                titleLbl.Text = title;
+
+                valueLbl.Font = new System.Drawing.Font("Segoe UI", 20F, System.Drawing.FontStyle.Bold);
+                valueLbl.ForeColor = accent;
+                valueLbl.Location = new System.Drawing.Point(16, 32);
+                valueLbl.Size = new System.Drawing.Size(198, 42);
+                valueLbl.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+                valueLbl.Text = "-";
+
+                card.Controls.Add(titleLbl);
+                card.Controls.Add(valueLbl);
+                card.Controls.Add(stripe);
+                card.Dock = System.Windows.Forms.DockStyle.Fill;
+                this.tlpDashKpis.Controls.Add(card, col, 0);
+            };
+
+            buildKpi(this.lblKpiTodayTitle,     this.lblKpiTodayValue,     "TODAY'S APPOINTMENTS", System.Drawing.Color.FromArgb(15, 118, 110), 0);
+            buildKpi(this.lblKpiWaitingTitle,   this.lblKpiWaitingValue,   "WAITING IN QUEUE",     System.Drawing.Color.FromArgb(230, 126, 34), 1);
+            buildKpi(this.lblKpiCompletedTitle, this.lblKpiCompletedValue, "COMPLETED TODAY",      System.Drawing.Color.FromArgb(22, 163, 74),  2);
+            buildKpi(this.lblKpiTotalTitle,     this.lblKpiTotalValue,     "REGISTERED PATIENTS",  System.Drawing.Color.FromArgb(37, 99, 235),  3);
+
+            // Quick actions: columns/cards are created per role in FrmMain.BuildQuickActions()
+            this.tlpQuickActions.Dock = System.Windows.Forms.DockStyle.Top;
+            this.tlpQuickActions.Height = 128;
+            this.tlpQuickActions.Padding = new System.Windows.Forms.Padding(0, 10, 0, 6);
+            this.tlpQuickActions.RowCount = 1;
+            this.tlpQuickActions.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this.tlpQuickActions.Name = "tlpQuickActions";
+
+            // Today's table header
+            this.lblTodayHeader.Dock = System.Windows.Forms.DockStyle.Top;
+            this.lblTodayHeader.Height = 34;
+            this.lblTodayHeader.Font = new System.Drawing.Font("Segoe UI", 11F, System.Drawing.FontStyle.Bold);
+            this.lblTodayHeader.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            this.lblTodayHeader.TextAlign = System.Drawing.ContentAlignment.BottomLeft;
+            this.lblTodayHeader.Padding = new System.Windows.Forms.Padding(0, 0, 0, 6);
+            this.lblTodayHeader.Text = "Today's Appointments && Queue Status";
+
+            // Today's overview grid
+            this.dgvTodayOverview.AllowUserToAddRows = false;
+            this.dgvTodayOverview.AllowUserToDeleteRows = false;
+            this.dgvTodayOverview.AllowUserToResizeRows = false;
+            this.dgvTodayOverview.ReadOnly = true;
+            this.dgvTodayOverview.MultiSelect = false;
+            this.dgvTodayOverview.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
+            this.dgvTodayOverview.AutoSizeColumnsMode = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.Fill;
+            this.dgvTodayOverview.BackgroundColor = System.Drawing.Color.White;
+            this.dgvTodayOverview.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+            this.dgvTodayOverview.RowHeadersVisible = false;
+            this.dgvTodayOverview.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.dgvTodayOverview.EnableHeadersVisualStyles = false;
+            this.dgvTodayOverview.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            this.dgvTodayOverview.ColumnHeadersHeight = 36;
+            this.dgvTodayOverview.ColumnHeadersDefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            this.dgvTodayOverview.ColumnHeadersDefaultCellStyle.ForeColor = System.Drawing.Color.White;
+            this.dgvTodayOverview.ColumnHeadersDefaultCellStyle.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
+            this.dgvTodayOverview.AlternatingRowsDefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(248, 250, 252);
+            this.dgvTodayOverview.RowTemplate.Height = 30;
+            this.dgvTodayOverview.Name = "dgvTodayOverview";
+            this.dgvTodayOverview.CellDoubleClick += new System.Windows.Forms.DataGridViewCellEventHandler(this.dgvTodayOverview_CellDoubleClick);
+
+            this.colTodaySlot.Name = "colTodaySlot";       this.colTodaySlot.HeaderText = "Time Slot";    this.colTodaySlot.FillWeight = 70;
+            this.colTodayPatient.Name = "colTodayPatient"; this.colTodayPatient.HeaderText = "Patient Name"; this.colTodayPatient.FillWeight = 150;
+            this.colTodayDoctor.Name = "colTodayDoctor";   this.colTodayDoctor.HeaderText = "Doctor";       this.colTodayDoctor.FillWeight = 150;
+            this.colTodayStatus.Name = "colTodayStatus";   this.colTodayStatus.HeaderText = "Status";       this.colTodayStatus.FillWeight = 90;
+            this.dgvTodayOverview.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] {
+                this.colTodaySlot, this.colTodayPatient, this.colTodayDoctor, this.colTodayStatus
             });
-
-            this.lblCardDocIcon.Font = new System.Drawing.Font("Segoe UI", 26F);
-            this.lblCardDocIcon.Location = new System.Drawing.Point(16, 12);
-            this.lblCardDocIcon.Size = new System.Drawing.Size(55, 50);
-            this.lblCardDocIcon.Text = "DR";
-
-            this.lblCardDocTitle.Font = new System.Drawing.Font("Segoe UI", 13F, System.Drawing.FontStyle.Bold);
-            this.lblCardDocTitle.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
-            this.lblCardDocTitle.Location = new System.Drawing.Point(75, 18);
-            this.lblCardDocTitle.Size = new System.Drawing.Size(200, 26);
-            this.lblCardDocTitle.Text = "Doctors Module";
-
-            this.lblCardDocDesc.Font = new System.Drawing.Font("Segoe UI", 8.5F);
-            this.lblCardDocDesc.ForeColor = System.Drawing.Color.FromArgb(127, 140, 141);
-            this.lblCardDocDesc.Location = new System.Drawing.Point(20, 70);
-            this.lblCardDocDesc.Size = new System.Drawing.Size(260, 48);
-            this.lblCardDocDesc.Text = "Manage doctor profiles, specialties, contact info, working days, and consultation fees.";
-
-            this.btnCardDoctors.BackColor = System.Drawing.Color.FromArgb(22, 160, 133);
-            this.btnCardDoctors.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnCardDoctors.FlatAppearance.BorderSize = 0;
-            this.btnCardDoctors.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            this.btnCardDoctors.ForeColor = System.Drawing.Color.White;
-            this.btnCardDoctors.Location = new System.Drawing.Point(20, 126);
-            this.btnCardDoctors.Size = new System.Drawing.Size(260, 34);
-            this.btnCardDoctors.Text = "Open Doctors Management";
-            this.btnCardDoctors.Click += new System.EventHandler(this.btnCardDoctors_Click);
-
-            // Card 2: Patients
-            this.pnlCardPatients.BackColor = System.Drawing.Color.White;
-            this.pnlCardPatients.Location = new System.Drawing.Point(360, 105);
-            this.pnlCardPatients.Size = new System.Drawing.Size(300, 180);
-            this.pnlCardPatients.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblCardPatIcon,
-                this.lblCardPatTitle,
-                this.lblCardPatDesc,
-                this.btnCardPatients
-            });
-
-            this.lblCardPatIcon.Font = new System.Drawing.Font("Segoe UI", 26F);
-            this.lblCardPatIcon.Location = new System.Drawing.Point(16, 12);
-            this.lblCardPatIcon.Size = new System.Drawing.Size(55, 50);
-            this.lblCardPatIcon.Text = "PT";
-
-            this.lblCardPatTitle.Font = new System.Drawing.Font("Segoe UI", 13F, System.Drawing.FontStyle.Bold);
-            this.lblCardPatTitle.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
-            this.lblCardPatTitle.Location = new System.Drawing.Point(75, 18);
-            this.lblCardPatTitle.Size = new System.Drawing.Size(200, 26);
-            this.lblCardPatTitle.Text = "Patients Module";
-
-            this.lblCardPatDesc.Font = new System.Drawing.Font("Segoe UI", 8.5F);
-            this.lblCardPatDesc.ForeColor = System.Drawing.Color.FromArgb(127, 140, 141);
-            this.lblCardPatDesc.Location = new System.Drawing.Point(20, 70);
-            this.lblCardPatDesc.Size = new System.Drawing.Size(260, 48);
-            this.lblCardPatDesc.Text = "Register patients, manage contact details, view computed age, and update medical history notes.";
-
-            this.btnCardPatients.BackColor = System.Drawing.Color.FromArgb(41, 128, 185);
-            this.btnCardPatients.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnCardPatients.FlatAppearance.BorderSize = 0;
-            this.btnCardPatients.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-            this.btnCardPatients.ForeColor = System.Drawing.Color.White;
-            this.btnCardPatients.Location = new System.Drawing.Point(20, 126);
-            this.btnCardPatients.Size = new System.Drawing.Size(260, 34);
-            this.btnCardPatients.Text = "Open Patients Registry";
-            this.btnCardPatients.Click += new System.EventHandler(this.btnCardPatients_Click);
-
-            // Info Card
-            this.pnlCardInfo.BackColor = System.Drawing.Color.FromArgb(236, 240, 241);
-            this.pnlCardInfo.Location = new System.Drawing.Point(34, 305);
-            this.pnlCardInfo.Size = new System.Drawing.Size(626, 120);
-            this.pnlCardInfo.Controls.AddRange(new System.Windows.Forms.Control[] {
-                this.lblCardInfoTitle,
-                this.lblCardInfoDesc
-            });
-
-            this.lblCardInfoTitle.Font = new System.Drawing.Font("Segoe UI", 10.5F, System.Drawing.FontStyle.Bold);
-            this.lblCardInfoTitle.ForeColor = System.Drawing.Color.FromArgb(44, 62, 80);
-            this.lblCardInfoTitle.Location = new System.Drawing.Point(18, 14);
-            this.lblCardInfoTitle.Size = new System.Drawing.Size(590, 22);
-            this.lblCardInfoTitle.Text = "Clinic Management System - CS312";
-
-            this.lblCardInfoDesc.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.lblCardInfoDesc.ForeColor = System.Drawing.Color.FromArgb(39, 100, 60);
-            this.lblCardInfoDesc.Location = new System.Drawing.Point(18, 44);
-            this.lblCardInfoDesc.Size = new System.Drawing.Size(590, 60);
-            this.lblCardInfoDesc.Text = "Doctors, Patients, Appointments, Waiting Queue, and Reports modules are available from the navigation menu.";
 
             // Timer
             this.timerClock.Interval = 1000;
@@ -342,6 +403,7 @@ namespace ClinicManagementSystem.Forms
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1160, 650);
             this.Controls.Add(this.pnlMainContainer);
+            this.Controls.Add(this.lblLiveBanner);
             this.Controls.Add(this.pnlHeader);
             this.Controls.Add(this.pnlSidebar);
             this.MinimumSize = new System.Drawing.Size(950, 600);
@@ -357,9 +419,11 @@ namespace ClinicManagementSystem.Forms
             this.pnlHeader.PerformLayout();
             this.pnlMainContainer.ResumeLayout(false);
             this.pnlDashboardHome.ResumeLayout(false);
-            this.pnlCardDoctors.ResumeLayout(false);
-            this.pnlCardPatients.ResumeLayout(false);
-            this.pnlCardInfo.ResumeLayout(false);
+            this.pnlDashHeader.ResumeLayout(false);
+            this.pnlDashHeader.PerformLayout();
+            this.tlpDashKpis.ResumeLayout(false);
+            this.tlpQuickActions.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)(this.dgvTodayOverview)).EndInit();
             this.ResumeLayout(false);
         }
 
@@ -376,6 +440,7 @@ namespace ClinicManagementSystem.Forms
         private System.Windows.Forms.Button btnNavQueue;
         private System.Windows.Forms.Button btnNavReports;
         private System.Windows.Forms.Button btnLogout;
+        private System.Windows.Forms.Button btnHeaderLogout;
         private System.Windows.Forms.Panel pnlHeader;
         private System.Windows.Forms.Label lblHeaderClinic;
         private System.Windows.Forms.Label lblCurrentDate;
@@ -385,19 +450,26 @@ namespace ClinicManagementSystem.Forms
         private System.Windows.Forms.Panel pnlDashboardHome;
         private System.Windows.Forms.Label lblDashGreeting;
         private System.Windows.Forms.Label lblDashSubGreeting;
-        private System.Windows.Forms.Panel pnlCardDoctors;
-        private System.Windows.Forms.Label lblCardDocIcon;
-        private System.Windows.Forms.Label lblCardDocTitle;
-        private System.Windows.Forms.Label lblCardDocDesc;
-        private System.Windows.Forms.Button btnCardDoctors;
-        private System.Windows.Forms.Panel pnlCardPatients;
-        private System.Windows.Forms.Label lblCardPatIcon;
-        private System.Windows.Forms.Label lblCardPatTitle;
-        private System.Windows.Forms.Label lblCardPatDesc;
-        private System.Windows.Forms.Button btnCardPatients;
-        private System.Windows.Forms.Panel pnlCardInfo;
-        private System.Windows.Forms.Label lblCardInfoTitle;
-        private System.Windows.Forms.Label lblCardInfoDesc;
+        private System.Windows.Forms.Panel pnlDashHeader;
+        private System.Windows.Forms.TableLayoutPanel tlpDashKpis;
+        private System.Windows.Forms.Label lblKpiTodayTitle;
+        private System.Windows.Forms.Label lblKpiTodayValue;
+        private System.Windows.Forms.Label lblKpiWaitingTitle;
+        private System.Windows.Forms.Label lblKpiWaitingValue;
+        private System.Windows.Forms.Label lblKpiCompletedTitle;
+        private System.Windows.Forms.Label lblKpiCompletedValue;
+        private System.Windows.Forms.Label lblKpiTotalTitle;
+        private System.Windows.Forms.Label lblKpiTotalValue;
+        private System.Windows.Forms.TableLayoutPanel tlpQuickActions;
+        private System.Windows.Forms.Label lblTodayHeader;
+        private System.Windows.Forms.DataGridView dgvTodayOverview;
+        private System.Windows.Forms.DataGridViewTextBoxColumn colTodaySlot;
+        private System.Windows.Forms.DataGridViewTextBoxColumn colTodayPatient;
+        private System.Windows.Forms.DataGridViewTextBoxColumn colTodayDoctor;
+        private System.Windows.Forms.DataGridViewTextBoxColumn colTodayStatus;
         private System.Windows.Forms.Timer timerClock;
+        private System.Windows.Forms.Label lblNetStatus;
+        private System.Windows.Forms.Label lblLiveBanner;
+        private System.Windows.Forms.Timer timerBanner;
     }
 }

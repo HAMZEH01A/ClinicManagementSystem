@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace ClinicManagementSystem.Models
 {
@@ -26,9 +26,10 @@ namespace ClinicManagementSystem.Models
         }
 
         // ── Role Helpers ──────────────────────────────────────────────────────
-        public bool IsAdmin        => Role == "Admin";
-        public bool IsReceptionist => Role == "Receptionist";
-        public bool IsDoctor       => Role == "Doctor";
+        // Case-insensitive so a role stored as "doctor" or "ADMIN" is still recognised.
+        public bool IsAdmin        => string.Equals(Role, "Admin", StringComparison.OrdinalIgnoreCase);
+        public bool IsReceptionist => string.Equals(Role, "Receptionist", StringComparison.OrdinalIgnoreCase);
+        public bool IsDoctor       => string.Equals(Role, "Doctor", StringComparison.OrdinalIgnoreCase);
 
         public override string ToString() => $"{Username} ({Role})";
     }
