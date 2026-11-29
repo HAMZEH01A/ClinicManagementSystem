@@ -1,21 +1,21 @@
 ﻿using System;
-using System.Collections.Generic;
+using System.Data;
 using System.Drawing;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using ClinicManagementSystem.DAL;
+using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
     public partial class FrmPatients : Form
     {
-        private readonly PatientDAL _dal = new PatientDAL();
-        private List<Patient> _patients = new List<Patient>();
+        private BindingSource _bindingSource;
+        private DataTable _patientsTable;
         private int _editingPatientId = 0;
         private bool _isEditing = false;
-
         private readonly User _currentUser;
 
         /// <summary>Doctors can view patients and update notes, but not delete records.</summary>
@@ -31,30 +31,86 @@ namespace ClinicManagementSystem.Forms
             if (!CanDelete)
             {
                 btnDelete.Visible = false;
-                btnCancel.Left = btnDelete.Left;   // close the gap left by the hidden Delete button
+                btnCancel.Left = btnDelete.Left;
             }
         }
 
-        /// <summary>Clears the form back to "Register New Patient" mode.</summary>
         private void btnCancel_Click(object sender, EventArgs e) => ResetForm();
 
-        private async void FrmPatients_Load(object sender, EventArgs e)
+        private void FrmPatients_Load(object sender, EventArgs e)
         {
             if (DesignMode) return;
 
+            ConfigureGridColumns();
+
             cmbGender.SelectedIndex = 0;
             cmbFilterGender.SelectedIndex = 0;
+            dtpDOB.MinDate = new DateTime(1900, 1, 1);
+            dtpDOB.MaxDate = DateTime.Today;
             dtpDOB.Value = DateTime.Today.AddYears(-25);
-            await LoadPatientsAsync();
+
+            LoadPatients();
         }
 
-        private async Task LoadPatientsAsync()
+        private void ConfigureGridColumns()
+        {
+            dgvPatients.AutoGenerateColumns = false;
+            colID.DataPropertyName = "PatientId";
+            colName.DataPropertyName = "FullName";
+            colGender.DataPropertyName = "Gender";
+            colDOB.DataPropertyName = "DateOfBirthFormatted";
+            colAge.DataPropertyName = "Age";
+            colPhone.DataPropertyName = "Phone";
+            colAddress.DataPropertyName = "Address";
+            colNotes.DataPropertyName = "MedicalHistory";
+        }
+
+        // ── Disconnected Data Access (SqlDataAdapter + DataTable + BindingSource) ──
+        private void LoadPatients()
         {
             SetLoading(true, "Loading patients...");
+
+            string keyword = txtSearch.Text.Trim();
+            string gender = cmbFilterGender.SelectedIndex > 0 ? cmbFilterGender.SelectedItem.ToString() : null;
+
+            string query = @"
+                SELECT PatientId, FullName, Gender, DateOfBirth,
+                       FORMAT(DateOfBirth, 'yyyy-MM-dd') AS DateOfBirthFormatted,
+                       DATEDIFF(YEAR, DateOfBirth, GETDATE()) -
+                       CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, DateOfBirth, GETDATE()), DateOfBirth) > GETDATE() THEN 1 ELSE 0 END AS Age,
+                       Phone, Address, ISNULL(MedicalHistory, 'None') AS MedicalHistory
+                FROM   Patients
+                WHERE  (@keyword IS NULL OR FullName LIKE @keyword
+                                         OR Phone LIKE @keyword
+                                         OR Address LIKE @keyword)
+                  AND  (@gender  IS NULL OR Gender = @gender)
+                ORDER  BY FullName ASC;";
+
             try
             {
-                _patients = await _dal.GetAllAsync();
-                BindGrid(_patients);
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                using var cmd = new SqlCommand(query, conn);
+
+                cmd.Parameters.Add("@keyword", SqlDbType.NVarChar, 200).Value =
+                    string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%";
+                cmd.Parameters.Add("@gender", SqlDbType.NVarChar, 10).Value =
+                    string.IsNullOrWhiteSpace(gender) ? (object)DBNull.Value : gender;
+
+                using var adapter = new SqlDataAdapter(cmd);
+                _patientsTable = new DataTable();
+                adapter.Fill(_patientsTable);
+
+                _bindingSource = new BindingSource();
+                _bindingSource.DataSource = _patientsTable;
+                dgvPatients.DataSource = _bindingSource;
+
+                lblCount.Text = $"Total Patients: {_patientsTable.Rows.Count}";
+                dgvPatients.ClearSelection();
+                ResetForm();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Loading Patients");
             }
             catch (Exception ex)
             {
@@ -67,102 +123,58 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private void BindGrid(List<Patient> list)
+        private void txtSearch_TextChanged(object sender, EventArgs e)
         {
-            dgvPatients.Rows.Clear();
-            foreach (var p in list)
-            {
-                dgvPatients.Rows.Add(
-                    p.PatientID,
-                    p.FullName,
-                    p.Gender,
-                    p.DateOfBirth.ToString("yyyy-MM-dd"),
-                    p.Age,
-                    p.Phone,
-                    p.Address,
-                    string.IsNullOrEmpty(p.MedicalHistoryNotes) ? "None" : p.MedicalHistoryNotes
-                );
-            }
-            lblCount.Text = $"Total Patients: {list.Count}";
+            LoadPatients();
         }
 
-        private async void txtSearch_TextChanged(object sender, EventArgs e)
+        private void cmbFilterGender_SelectedIndexChanged(object sender, EventArgs e)
         {
-            await TriggerSearchAsync();
+            if (DesignMode) return;
+            LoadPatients();
         }
 
-        private async void cmbFilterGender_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            await TriggerSearchAsync();
-        }
-
-        private async Task TriggerSearchAsync()
-        {
-            string keyword = txtSearch.Text.Trim();
-            string gender = cmbFilterGender.SelectedIndex > 0
-                ? cmbFilterGender.SelectedItem.ToString()
-                : null;
-
-            SetLoading(true, "Searching patients...");
-            try
-            {
-                _patients = await _dal.SearchAsync(keyword, gender);
-                BindGrid(_patients);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Search error:\n" + ex.Message, "Search Warning",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            finally
-            {
-                SetLoading(false);
-            }
-        }
-
-        private async void btnClearSearch_Click(object sender, EventArgs e)
+        private void btnClearSearch_Click(object sender, EventArgs e)
         {
             txtSearch.Clear();
             cmbFilterGender.SelectedIndex = 0;
-            await LoadPatientsAsync();
+            LoadPatients();
         }
 
+        // ── Synchronize selection via BindingSource.Current (DataRowView) ─────
         private void dgvPatients_SelectionChanged(object sender, EventArgs e)
         {
-            if (dgvPatients.CurrentRow == null || dgvPatients.CurrentRow.Index < 0)
+            if (_bindingSource == null || _bindingSource.Current == null)
                 return;
 
-            DataGridViewRow row = dgvPatients.CurrentRow;
-            if (row.Cells["colID"].Value == null) return;
-
-            _editingPatientId = Convert.ToInt32(row.Cells["colID"].Value);
-            txtName.Text = row.Cells["colName"].Value?.ToString() ?? "";
-
-            string gender = row.Cells["colGender"].Value?.ToString() ?? "Male";
-            int gIdx = cmbGender.FindStringExact(gender);
-            if (gIdx >= 0) cmbGender.SelectedIndex = gIdx;
-
-            if (DateTime.TryParse(row.Cells["colDOB"].Value?.ToString(), out DateTime dob))
+            if (_bindingSource.Current is DataRowView drv)
             {
-                if (dob < dtpDOB.MinDate)
-                    dob = dtpDOB.MinDate;
-                else if (dob > dtpDOB.MaxDate)
-                    dob = dtpDOB.MaxDate;
+                _editingPatientId = Convert.ToInt32(drv["PatientId"]);
+                txtName.Text = drv["FullName"]?.ToString() ?? "";
 
-                dtpDOB.Value = dob;
+                string gender = drv["Gender"]?.ToString() ?? "Male";
+                int gIdx = cmbGender.FindStringExact(gender);
+                if (gIdx >= 0) cmbGender.SelectedIndex = gIdx;
+
+                if (DateTime.TryParse(drv["DateOfBirth"]?.ToString(), out DateTime dob))
+                {
+                    if (dob < dtpDOB.MinDate) dob = dtpDOB.MinDate;
+                    else if (dob > dtpDOB.MaxDate) dob = dtpDOB.MaxDate;
+                    dtpDOB.Value = dob;
+                }
+
+                txtPhone.Text = drv["Phone"]?.ToString() ?? "";
+                txtAddress.Text = drv["Address"]?.ToString() ?? "";
+
+                string notes = drv["MedicalHistory"]?.ToString() ?? "";
+                txtNotes.Text = notes == "None" ? "" : notes;
+
+                _isEditing = true;
+                lblFormTitle.Text = "Patient Details";
+                btnSave.Text = "Update Patient";
+                btnDelete.Enabled = CanDelete;
+                errorProvider.Clear();
             }
-
-            txtPhone.Text = row.Cells["colPhone"].Value?.ToString() ?? "";
-            txtAddress.Text = row.Cells["colAddress"].Value?.ToString() ?? "";
-
-            string notes = row.Cells["colNotes"].Value?.ToString() ?? "";
-            txtNotes.Text = notes == "None" ? "" : notes;
-
-            _isEditing = true;
-            lblFormTitle.Text = "Patient Details";
-            btnSave.Text = "Update Patient";
-            btnDelete.Enabled = true;
-            errorProvider.Clear();
         }
 
         private void btnNew_Click(object sender, EventArgs e)
@@ -188,6 +200,7 @@ namespace ClinicManagementSystem.Forms
             txtName.Focus();
         }
 
+        // ── Pre-Database Input Validation ─────────────────────────────────────
         private bool ValidateForm()
         {
             bool isValid = true;
@@ -227,79 +240,92 @@ namespace ClinicManagementSystem.Forms
                 errorProvider.SetError(txtPhone, "Phone number is required.");
                 isValid = false;
             }
-            else if (!Regex.IsMatch(phone, @"^(01[0125][0-9]{8}|\+?201[0125][0-9]{8}|[0-9]{10,15})$"))
+            else if (!Regex.IsMatch(phone, @"^01[0125][0-9]{8}$"))
             {
-                errorProvider.SetError(txtPhone, "Enter a valid Egyptian mobile number (e.g. 01012345678 or 11 digits).");
+                errorProvider.SetError(txtPhone, "Please enter an 11-digit Egyptian mobile number (e.g. 01012345678).");
                 isValid = false;
             }
 
             if (string.IsNullOrWhiteSpace(txtAddress.Text))
             {
-                errorProvider.SetError(txtAddress, "Address / City is required (e.g. 6th of October / Giza / Cairo).");
+                errorProvider.SetError(txtAddress, "Address is required (e.g. Cairo, Giza, 6th of October).");
                 isValid = false;
             }
 
             return isValid;
         }
 
-        private async void btnSave_Click(object sender, EventArgs e)
+        // ── CRUD: INSERT / UPDATE (Re-fill immediately) ───────────────────────
+        private void btnSave_Click(object sender, EventArgs e)
         {
             if (!ValidateForm())
                 return;
 
-            string phone = txtPhone.Text.Trim();
-
-            try
-            {
-                bool exists = await Task.Run(() => _dal.PhoneExists(phone, _editingPatientId));
-                if (exists)
-                {
-                    errorProvider.SetError(txtPhone, "This phone number is already registered for another patient.");
-                    MessageBox.Show("Another patient is already registered with this phone number.",
-                        "Duplicate Phone Number", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Phone validation error:\n" + ex.Message, "Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-
-            Patient patient = new Patient
-            {
-                PatientID = _editingPatientId,
-                FullName = txtName.Text.Trim(),
-                Gender = cmbGender.SelectedItem.ToString(),
-                DateOfBirth = dtpDOB.Value.Date,
-                Phone = phone,
-                Address = txtAddress.Text.Trim(),
-                MedicalHistoryNotes = string.IsNullOrWhiteSpace(txtNotes.Text)
-                    ? null
-                    : txtNotes.Text.Trim()
-            };
+            string name = txtName.Text.Trim();
+            string gender = cmbGender.SelectedItem.ToString();
+            DateTime dob = dtpDOB.Value.Date;
+            string phone = txtPhone.Text.Trim().Replace(" ", "").Replace("-", "");
+            string address = txtAddress.Text.Trim();
+            string notes = string.IsNullOrWhiteSpace(txtNotes.Text) ? null : txtNotes.Text.Trim();
 
             btnSave.Enabled = false;
             SetLoading(true, _isEditing ? "Updating patient..." : "Saving patient...");
 
             try
             {
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                conn.Open();
+
                 if (_isEditing)
                 {
-                    await Task.Run(() => _dal.Update(patient));
+                    string updateSql = @"
+                        UPDATE Patients SET
+                            FullName       = @name,
+                            Gender         = @gender,
+                            DateOfBirth    = @dob,
+                            Phone          = @phone,
+                            Address        = @address,
+                            MedicalHistory = @notes
+                        WHERE PatientId = @id;";
+
+                    using var cmd = new SqlCommand(updateSql, conn);
+                    cmd.Parameters.Add("@name", SqlDbType.NVarChar, 100).Value = name;
+                    cmd.Parameters.Add("@gender", SqlDbType.NVarChar, 10).Value = gender;
+                    cmd.Parameters.Add("@dob", SqlDbType.Date).Value = dob;
+                    cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone;
+                    cmd.Parameters.Add("@address", SqlDbType.NVarChar, 200).Value = address;
+                    cmd.Parameters.Add("@notes", SqlDbType.NVarChar, 500).Value = (object)notes ?? DBNull.Value;
+                    cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingPatientId;
+                    cmd.ExecuteNonQuery();
+
                     MessageBox.Show("Patient record updated successfully!", "Success",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 else
                 {
-                    await Task.Run(() => _dal.Insert(patient));
+                    string insertSql = @"
+                        INSERT INTO Patients (FullName, Gender, DateOfBirth, Phone, Address, MedicalHistory)
+                        VALUES (@name, @gender, @dob, @phone, @address, @notes);";
+
+                    using var cmd = new SqlCommand(insertSql, conn);
+                    cmd.Parameters.Add("@name", SqlDbType.NVarChar, 100).Value = name;
+                    cmd.Parameters.Add("@gender", SqlDbType.NVarChar, 10).Value = gender;
+                    cmd.Parameters.Add("@dob", SqlDbType.Date).Value = dob;
+                    cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone;
+                    cmd.Parameters.Add("@address", SqlDbType.NVarChar, 200).Value = address;
+                    cmd.Parameters.Add("@notes", SqlDbType.NVarChar, 500).Value = (object)notes ?? DBNull.Value;
+                    cmd.ExecuteNonQuery();
+
                     MessageBox.Show("Patient registered successfully!", "Success",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
 
-                await LoadPatientsAsync();
-                ResetForm();
+                // Re-fill and rebind DataTable / BindingSource immediately
+                LoadPatients();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Saving Patient");
             }
             catch (Exception ex)
             {
@@ -313,7 +339,8 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private async void btnDelete_Click(object sender, EventArgs e)
+        // ── CRUD: DELETE (Re-fill immediately) ─────────────────────────────────
+        private void btnDelete_Click(object sender, EventArgs e)
         {
             if (_editingPatientId == 0 || !CanDelete) return;
 
@@ -330,11 +357,23 @@ namespace ClinicManagementSystem.Forms
 
             try
             {
-                await Task.Run(() => _dal.Delete(_editingPatientId));
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                conn.Open();
+
+                string deleteSql = "DELETE FROM Patients WHERE PatientId = @id;";
+                using var cmd = new SqlCommand(deleteSql, conn);
+                cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingPatientId;
+                cmd.ExecuteNonQuery();
+
                 MessageBox.Show("Patient record deleted successfully.", "Deleted",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
-                await LoadPatientsAsync();
-                ResetForm();
+
+                // Re-fill and rebind DataTable / BindingSource immediately
+                LoadPatients();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Deleting Patient");
             }
             catch (Exception ex)
             {
@@ -343,13 +382,42 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
+                btnDelete.Enabled = true;
                 SetLoading(false);
             }
         }
 
-        private async void btnRefresh_Click(object sender, EventArgs e)
+        private void btnRefresh_Click(object sender, EventArgs e)
         {
-            await LoadPatientsAsync();
+            LoadPatients();
+        }
+
+        // ── Explicit SqlException Handler ─────────────────────────────────────
+        private void HandleSqlException(SqlException ex, string operation)
+        {
+            switch (ex.Number)
+            {
+                case 2627:
+                case 2601:
+                    MessageBox.Show("Duplicate record detected. This entry already exists.",
+                        "Duplicate Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    break;
+                case 547:
+                    MessageBox.Show("Cannot delete this record because it is linked to existing appointments.",
+                        "Foreign Key Constraint", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    break;
+                case 2:
+                case -1:
+                case 53:
+                case 4060:
+                    MessageBox.Show("Unable to connect to SQL Server LocalDB. Please ensure LocalDB is running.",
+                        "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    break;
+                default:
+                    MessageBox.Show($"{operation} failed: " + ex.Message,
+                        "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    break;
+            }
         }
 
         private void SetLoading(bool isLoading, string status = "")

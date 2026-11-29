@@ -6,34 +6,32 @@ using System.Linq;
 using System.Threading.Tasks;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
-using Microsoft.Data.Sqlite;
+using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.DAL
 {
     /// <summary>
-    /// Data Access Layer for Appointments, the live waiting queue and report statistics.
-    /// All SQL is parameterized; every public method has an async wrapper that runs on the thread pool.
+    /// Data Access Layer for Appointments, the live waiting queue, report statistics,
+    /// and transactional booking with ClinicAuditLog entries.
+    /// Uses SqlDataAdapter (disconnected) for reads, SqlCommand (connected) for writes,
+    /// and SqlTransaction (BeginTransaction, Commit, Rollback) for multi-step operations.
     /// </summary>
     public class AppointmentDAL
     {
         private const string DateFormat = "yyyy-MM-dd";
 
         private const string SelectJoined = @"
-            SELECT a.AppointmentID, a.PatientID, a.DoctorID, a.AppointmentDate, a.TimeSlot,
-                   a.Status, a.QueueNumber, a.CheckInTime, a.Notes, a.CreatedAt,
+            SELECT a.AppointmentId, a.PatientId, a.DoctorId, a.AppointmentDate, a.TimeSlot,
+                   a.Status, a.TicketNumber, a.CreatedAt,
                    p.FullName AS PatientName,
                    d.FullName AS DoctorName, d.Specialty, d.ConsultationFee
             FROM   Appointments a
-            JOIN   Patients p ON p.PatientID = a.PatientID
-            JOIN   Doctors  d ON d.DoctorID  = a.DoctorID";
+            JOIN   Patients p ON p.PatientId = a.PatientId
+            JOIN   Doctors  d ON d.DoctorId  = a.DoctorId";
 
         private const string ActiveStatusList = "('Scheduled','Waiting','In Consultation')";
 
-        // ── Search / Filter ───────────────────────────────────────────────────
-        /// <summary>
-        /// Filters appointments by keyword (patient, doctor or specialty), status, date and doctor.
-        /// Any null argument means "no filter".
-        /// </summary>
+        // ── Search / Filter (SqlDataAdapter + DataTable – Disconnected) ───────
         public List<Appointment> Search(string keyword = null, string status = null,
                                         DateTime? date = null, int? doctorId = null)
         {
@@ -41,30 +39,40 @@ namespace ClinicManagementSystem.DAL
             WHERE  (@kw IS NULL OR p.FullName LIKE @kw OR d.FullName LIKE @kw OR d.Specialty LIKE @kw)
               AND  (@status   IS NULL OR a.Status = @status)
               AND  (@date     IS NULL OR a.AppointmentDate = @date)
-              AND  (@doctorId IS NULL OR a.DoctorID = @doctorId);";
+              AND  (@doctorId IS NULL OR a.DoctorId = @doctorId);";
             try
             {
-                DataTable dt = DatabaseHelper.GetDataTable(sql, cmd =>
+                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
                 {
-                    cmd.Parameters.AddWithValue("@kw",
-                        string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword.Trim()}%");
-                    cmd.Parameters.AddWithValue("@status",
-                        string.IsNullOrWhiteSpace(status) ? (object)DBNull.Value : status);
-                    cmd.Parameters.AddWithValue("@date",
-                        date.HasValue ? date.Value.ToString(DateFormat) : (object)DBNull.Value);
-                    cmd.Parameters.AddWithValue("@doctorId",
-                        doctorId.HasValue ? doctorId.Value : (object)DBNull.Value);
-                });
+                    conn.Open();
+                    using (var cmd = new SqlCommand(sql, conn))
+                    {
+                        cmd.Parameters.Add("@kw", SqlDbType.NVarChar, 200).Value =
+                            string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword.Trim()}%";
+                        cmd.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value =
+                            string.IsNullOrWhiteSpace(status) ? (object)DBNull.Value : status;
+                        cmd.Parameters.Add("@date", SqlDbType.Date).Value =
+                            date.HasValue ? (object)date.Value.Date : DBNull.Value;
+                        cmd.Parameters.Add("@doctorId", SqlDbType.Int).Value =
+                            doctorId.HasValue ? (object)doctorId.Value : DBNull.Value;
 
-                return dt.Rows.Cast<DataRow>()
-                         .Select(MapRow)
-                         .OrderByDescending(a => a.AppointmentDate)
-                         .ThenBy(a => a.SlotTime)
-                         .ToList();
+                        using (var adapter = new SqlDataAdapter(cmd))
+                        {
+                            DataTable dt = new DataTable();
+                            adapter.Fill(dt);
+
+                            return dt.Rows.Cast<DataRow>()
+                                     .Select(MapRow)
+                                     .OrderByDescending(a => a.AppointmentDate)
+                                     .ThenBy(a => a.SlotTime)
+                                     .ToList();
+                        }
+                    }
+                }
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error loading appointments: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
@@ -76,24 +84,22 @@ namespace ClinicManagementSystem.DAL
         {
             try
             {
-                DataTable dt = DatabaseHelper.GetDataTable(SelectJoined + " WHERE a.AppointmentID = @id;",
-                    cmd => cmd.Parameters.AddWithValue("@id", appointmentId));
+                DataTable dt = DatabaseHelper.GetDataTable(SelectJoined + " WHERE a.AppointmentId = @id;",
+                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId);
                 return dt.Rows.Count > 0 ? MapRow(dt.Rows[0]) : null;
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error fetching appointment: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
-        // ── Double-booking checks ─────────────────────────────────────────────
-        /// <summary>True when the doctor already has an active appointment in this date + slot.</summary>
+        // ── Double-booking checks (ExecuteScalar – Connected) ─────────────────
         public bool DoctorHasConflict(int doctorId, DateTime date, string timeSlot, int excludeAppointmentId = 0)
-            => CountActive("DoctorID", doctorId, date, timeSlot, excludeAppointmentId) > 0;
+            => CountActive("DoctorId", doctorId, date, timeSlot, excludeAppointmentId) > 0;
 
-        /// <summary>True when the patient is already booked (with any doctor) in this date + slot.</summary>
         public bool PatientHasConflict(int patientId, DateTime date, string timeSlot, int excludeAppointmentId = 0)
-            => CountActive("PatientID", patientId, date, timeSlot, excludeAppointmentId) > 0;
+            => CountActive("PatientId", patientId, date, timeSlot, excludeAppointmentId) > 0;
 
         public Task<bool> DoctorHasConflictAsync(int doctorId, DateTime date, string timeSlot, int excludeId = 0)
             => Task.Run(() => DoctorHasConflict(doctorId, date, timeSlot, excludeId));
@@ -103,159 +109,243 @@ namespace ClinicManagementSystem.DAL
 
         private int CountActive(string column, int id, DateTime date, string timeSlot, int excludeId)
         {
-            // column is one of two compile-time constants above, never user input.
+            // column is one of two compile-time constants, never user input.
             string sql = $@"SELECT COUNT(1) FROM Appointments
                             WHERE {column} = @id AND AppointmentDate = @date AND TimeSlot = @slot
-                              AND Status IN {ActiveStatusList} AND AppointmentID <> @exclude;";
+                              AND Status IN {ActiveStatusList} AND AppointmentId <> @exclude;";
             try
             {
                 object result = DatabaseHelper.ExecuteScalar(sql, cmd =>
                 {
-                    cmd.Parameters.AddWithValue("@id", id);
-                    cmd.Parameters.AddWithValue("@date", date.ToString(DateFormat));
-                    cmd.Parameters.AddWithValue("@slot", timeSlot ?? "");
-                    cmd.Parameters.AddWithValue("@exclude", excludeId);
+                    cmd.Parameters.Add("@id", SqlDbType.Int).Value = id;
+                    cmd.Parameters.Add("@date", SqlDbType.Date).Value = date.Date;
+                    cmd.Parameters.Add("@slot", SqlDbType.NVarChar, 20).Value = timeSlot ?? "";
+                    cmd.Parameters.Add("@exclude", SqlDbType.Int).Value = excludeId;
                 });
                 return Convert.ToInt32(result);
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error checking availability: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
-        // ── Insert ────────────────────────────────────────────────────────────
+        // ── Insert with Transaction (BookAppointmentWithAudit) ────────────────
         /// <summary>
-        /// Books an appointment. The INSERT re-checks the doctor's slot in the same statement, so two
-        /// simultaneous bookings cannot both succeed. Returns the new ID, or 0 if the slot was taken.
+        /// Books an appointment inside a SqlTransaction:
+        ///   Command 1: INSERT INTO Appointments ... OUTPUT INSERTED.AppointmentId
+        ///   Command 2: INSERT INTO ClinicAuditLog
+        /// Calls tx.Commit() on success, tx.Rollback() on any SqlException/Exception.
         /// </summary>
-        public int Insert(Appointment appt)
+        public int Insert(Appointment appt, string performedBy = "System")
         {
-            string sql = $@"
-                INSERT INTO Appointments (PatientID, DoctorID, AppointmentDate, TimeSlot, Status, QueueNumber, CheckInTime, Notes)
-                SELECT @p, @d, @date, @slot, @status,
-                       CASE WHEN @status IN ('Waiting','In Consultation')
-                            THEN (SELECT COALESCE(MAX(QueueNumber), 0) + 1 FROM Appointments WHERE AppointmentDate = @date)
-                       END,
-                       CASE WHEN @status IN ('Waiting','In Consultation') THEN @now END,
-                       @notes
-                WHERE  NOT EXISTS (SELECT 1 FROM Appointments
-                                   WHERE DoctorID = @d AND AppointmentDate = @date AND TimeSlot = @slot
-                                     AND Status IN {ActiveStatusList})
-                   OR  @status NOT IN {ActiveStatusList};
-                SELECT CASE WHEN changes() > 0 THEN last_insert_rowid() ELSE 0 END;";
-            try
+            using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
             {
-                object result = DatabaseHelper.ExecuteScalar(sql, cmd => AddWriteParams(cmd, appt));
-                return Convert.ToInt32(result);
-            }
-            catch (Exception ex)
-            {
-                throw new Exception("Error booking appointment: " + ex.Message, ex);
+                conn.Open();
+                using (SqlTransaction tx = conn.BeginTransaction())
+                {
+                    try
+                    {
+                        // Check for double-booking within the transaction
+                        string checkSql = $@"SELECT COUNT(1) FROM Appointments
+                            WHERE DoctorId = @d AND AppointmentDate = @date AND TimeSlot = @slot
+                              AND Status IN {ActiveStatusList};";
+                        using (var checkCmd = new SqlCommand(checkSql, conn, tx))
+                        {
+                            checkCmd.Parameters.Add("@d", SqlDbType.Int).Value = appt.DoctorID;
+                            checkCmd.Parameters.Add("@date", SqlDbType.Date).Value = appt.AppointmentDate.Date;
+                            checkCmd.Parameters.Add("@slot", SqlDbType.NVarChar, 20).Value = appt.TimeSlot ?? "";
+                            int existing = Convert.ToInt32(checkCmd.ExecuteScalar());
+                            if (existing > 0 && Appointment.IsActiveStatus(appt.Status))
+                            {
+                                tx.Rollback();
+                                return 0; // slot taken
+                            }
+                        }
+
+                        // Command 1: INSERT appointment
+                        string insertSql = @"
+                            INSERT INTO Appointments (PatientId, DoctorId, AppointmentDate, TimeSlot, Status, TicketNumber)
+                            OUTPUT INSERTED.AppointmentId
+                            VALUES (@p, @d, @date, @slot, @status, @ticket);";
+
+                        int newId;
+                        using (var cmd1 = new SqlCommand(insertSql, conn, tx))
+                        {
+                            cmd1.Parameters.Add("@p", SqlDbType.Int).Value = appt.PatientID;
+                            cmd1.Parameters.Add("@d", SqlDbType.Int).Value = appt.DoctorID;
+                            cmd1.Parameters.Add("@date", SqlDbType.Date).Value = appt.AppointmentDate.Date;
+                            cmd1.Parameters.Add("@slot", SqlDbType.NVarChar, 20).Value = appt.TimeSlot ?? "";
+                            cmd1.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value = appt.Status ?? Appointment.StatusScheduled;
+                            cmd1.Parameters.Add("@ticket", SqlDbType.Int).Value =
+                                appt.QueueNumber.HasValue ? (object)appt.QueueNumber.Value : DBNull.Value;
+                            newId = Convert.ToInt32(cmd1.ExecuteScalar());
+                        }
+
+                        // Command 2: INSERT audit log entry
+                        string auditSql = @"
+                            INSERT INTO ClinicAuditLog (AppointmentId, ActionTaken, PerformedBy)
+                            VALUES (@appId, @action, @user);";
+
+                        using (var cmd2 = new SqlCommand(auditSql, conn, tx))
+                        {
+                            cmd2.Parameters.Add("@appId", SqlDbType.Int).Value = newId;
+                            cmd2.Parameters.Add("@action", SqlDbType.NVarChar, 100).Value = "Appointment Booked";
+                            cmd2.Parameters.Add("@user", SqlDbType.NVarChar, 50).Value = performedBy;
+                            cmd2.ExecuteNonQuery();
+                        }
+
+                        tx.Commit();
+                        return newId;
+                    }
+                    catch (SqlException ex)
+                    {
+                        try { tx.Rollback(); } catch { }
+                        throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
+                    }
+                    catch (Exception)
+                    {
+                        try { tx.Rollback(); } catch { }
+                        throw;
+                    }
+                }
             }
         }
 
-        public Task<int> InsertAsync(Appointment appt) => Task.Run(() => Insert(appt));
+        public Task<int> InsertAsync(Appointment appt, string performedBy = "System")
+            => Task.Run(() => Insert(appt, performedBy));
 
         // ── Update / Reschedule ───────────────────────────────────────────────
-        /// <summary>
-        /// Updates patient, doctor, date, slot, status and notes. Moving back to Scheduled clears the
-        /// queue ticket; moving to Waiting/In Consultation assigns one if the patient has none yet.
-        /// Returns false if the new slot is already taken by another active appointment.
-        /// </summary>
         public bool Update(Appointment appt)
         {
             string sql = $@"
                 UPDATE Appointments SET
-                    PatientID       = @p,
-                    DoctorID        = @d,
+                    PatientId       = @p,
+                    DoctorId        = @d,
                     AppointmentDate = @date,
                     TimeSlot        = @slot,
                     Status          = @status,
-                    QueueNumber     = CASE
+                    TicketNumber    = CASE
                         WHEN @status = 'Scheduled' THEN NULL
-                        WHEN @status IN ('Waiting','In Consultation') AND QueueNumber IS NULL
-                            THEN (SELECT COALESCE(MAX(QueueNumber), 0) + 1 FROM Appointments WHERE AppointmentDate = @date)
-                        ELSE QueueNumber END,
-                    CheckInTime     = CASE
-                        WHEN @status = 'Scheduled' THEN NULL
-                        WHEN @status IN ('Waiting','In Consultation') AND CheckInTime IS NULL THEN @now
-                        ELSE CheckInTime END,
-                    Notes           = @notes
-                WHERE AppointmentID = @id
+                        WHEN @status IN ('Waiting','In Consultation') AND TicketNumber IS NULL
+                            THEN (SELECT ISNULL(MAX(TicketNumber), 0) + 1 FROM Appointments WHERE AppointmentDate = @date)
+                        ELSE TicketNumber END
+                WHERE AppointmentId = @id
                   AND (@status NOT IN {ActiveStatusList}
                        OR NOT EXISTS (SELECT 1 FROM Appointments
-                                      WHERE DoctorID = @d AND AppointmentDate = @date AND TimeSlot = @slot
-                                        AND Status IN {ActiveStatusList} AND AppointmentID <> @id));";
+                                      WHERE DoctorId = @d AND AppointmentDate = @date AND TimeSlot = @slot
+                                        AND Status IN {ActiveStatusList} AND AppointmentId <> @id));";
             try
             {
                 int rows = DatabaseHelper.ExecuteNonQuery(sql, cmd =>
                 {
-                    AddWriteParams(cmd, appt);
-                    cmd.Parameters.AddWithValue("@id", appt.AppointmentID);
+                    cmd.Parameters.Add("@p", SqlDbType.Int).Value = appt.PatientID;
+                    cmd.Parameters.Add("@d", SqlDbType.Int).Value = appt.DoctorID;
+                    cmd.Parameters.Add("@date", SqlDbType.Date).Value = appt.AppointmentDate.Date;
+                    cmd.Parameters.Add("@slot", SqlDbType.NVarChar, 20).Value = appt.TimeSlot ?? "";
+                    cmd.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value = appt.Status ?? Appointment.StatusScheduled;
+                    cmd.Parameters.Add("@id", SqlDbType.Int).Value = appt.AppointmentID;
                 });
                 return rows > 0;
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error updating appointment: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
         public Task<bool> UpdateAsync(Appointment appt) => Task.Run(() => Update(appt));
 
-        private static void AddWriteParams(SqliteCommand cmd, Appointment appt)
-        {
-            cmd.Parameters.AddWithValue("@p", appt.PatientID);
-            cmd.Parameters.AddWithValue("@d", appt.DoctorID);
-            cmd.Parameters.AddWithValue("@date", appt.AppointmentDate.ToString(DateFormat));
-            cmd.Parameters.AddWithValue("@slot", appt.TimeSlot ?? "");
-            cmd.Parameters.AddWithValue("@status", appt.Status ?? Appointment.StatusScheduled);
-            cmd.Parameters.AddWithValue("@now", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-            cmd.Parameters.AddWithValue("@notes",
-                string.IsNullOrWhiteSpace(appt.Notes) ? (object)DBNull.Value : appt.Notes.Trim());
-        }
-
-        // ── Status transitions ────────────────────────────────────────────────
+        // ── Status transitions with Transaction (UpdateAppointmentStatusWithAudit) ─
         /// <summary>
-        /// Moves an appointment from <paramref name="fromStatus"/> to <paramref name="toStatus"/>.
-        /// Returns false if the record was no longer in <paramref name="fromStatus"/> (stale screen).
+        /// Changes appointment status inside a SqlTransaction:
+        ///   Command 1: UPDATE Appointments SET Status = @to ...
+        ///   Command 2: INSERT INTO ClinicAuditLog
+        /// Commits on success, Rolls back on failure.
         /// </summary>
-        public bool ChangeStatus(int appointmentId, string fromStatus, string toStatus)
+        public bool ChangeStatus(int appointmentId, string fromStatus, string toStatus, string performedBy = "System")
         {
-            string sql = @"UPDATE Appointments SET Status = @to
-                           WHERE AppointmentID = @id AND Status = @from;";
-            try
+            using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
             {
-                return DatabaseHelper.ExecuteNonQuery(sql, cmd =>
+                conn.Open();
+                using (SqlTransaction tx = conn.BeginTransaction())
                 {
-                    cmd.Parameters.AddWithValue("@to", toStatus);
-                    cmd.Parameters.AddWithValue("@from", fromStatus);
-                    cmd.Parameters.AddWithValue("@id", appointmentId);
-                }) > 0;
-            }
-            catch (Exception ex)
-            {
-                throw new Exception("Error updating appointment status: " + ex.Message, ex);
+                    try
+                    {
+                        // Command 1: Update status (and assign ticket if moving to Waiting)
+                        string updateSql = @"
+                            UPDATE Appointments SET
+                                Status       = @to,
+                                TicketNumber = CASE
+                                    WHEN @to IN ('Waiting','In Consultation') AND TicketNumber IS NULL
+                                        THEN (SELECT ISNULL(MAX(a2.TicketNumber), 0) + 1
+                                              FROM Appointments a2 WHERE a2.AppointmentDate = Appointments.AppointmentDate)
+                                    WHEN @to = 'Scheduled' THEN NULL
+                                    ELSE TicketNumber END
+                            WHERE AppointmentId = @id AND Status = @from;";
+
+                        int rows;
+                        using (var cmd1 = new SqlCommand(updateSql, conn, tx))
+                        {
+                            cmd1.Parameters.Add("@to", SqlDbType.NVarChar, 20).Value = toStatus;
+                            cmd1.Parameters.Add("@from", SqlDbType.NVarChar, 20).Value = fromStatus;
+                            cmd1.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId;
+                            rows = cmd1.ExecuteNonQuery();
+                        }
+
+                        if (rows == 0)
+                        {
+                            tx.Rollback();
+                            return false;
+                        }
+
+                        // Command 2: Audit log entry
+                        string auditSql = @"
+                            INSERT INTO ClinicAuditLog (AppointmentId, ActionTaken, PerformedBy)
+                            VALUES (@appId, @action, @user);";
+
+                        using (var cmd2 = new SqlCommand(auditSql, conn, tx))
+                        {
+                            cmd2.Parameters.Add("@appId", SqlDbType.Int).Value = appointmentId;
+                            cmd2.Parameters.Add("@action", SqlDbType.NVarChar, 100).Value =
+                                $"Status changed: {fromStatus} → {toStatus}";
+                            cmd2.Parameters.Add("@user", SqlDbType.NVarChar, 50).Value = performedBy;
+                            cmd2.ExecuteNonQuery();
+                        }
+
+                        tx.Commit();
+                        return true;
+                    }
+                    catch (SqlException ex)
+                    {
+                        try { tx.Rollback(); } catch { }
+                        throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
+                    }
+                    catch (Exception)
+                    {
+                        try { tx.Rollback(); } catch { }
+                        throw;
+                    }
+                }
             }
         }
 
-        public Task<bool> ChangeStatusAsync(int appointmentId, string fromStatus, string toStatus)
-            => Task.Run(() => ChangeStatus(appointmentId, fromStatus, toStatus));
+        public Task<bool> ChangeStatusAsync(int appointmentId, string fromStatus, string toStatus, string performedBy = "System")
+            => Task.Run(() => ChangeStatus(appointmentId, fromStatus, toStatus, performedBy));
 
         /// <summary>Cancels any not-yet-finished appointment.</summary>
         public bool Cancel(int appointmentId)
         {
             string sql = $@"UPDATE Appointments SET Status = 'Cancelled'
-                            WHERE AppointmentID = @id AND Status IN {ActiveStatusList};";
+                            WHERE AppointmentId = @id AND Status IN {ActiveStatusList};";
             try
             {
                 return DatabaseHelper.ExecuteNonQuery(sql,
-                    cmd => cmd.Parameters.AddWithValue("@id", appointmentId)) > 0;
+                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId) > 0;
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error cancelling appointment: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
@@ -266,133 +356,134 @@ namespace ClinicManagementSystem.DAL
         {
             try
             {
+                // First delete any audit log entries referencing this appointment
+                DatabaseHelper.ExecuteNonQuery(
+                    "DELETE FROM ClinicAuditLog WHERE AppointmentId = @id;",
+                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId);
+
                 return DatabaseHelper.ExecuteNonQuery(
-                    "DELETE FROM Appointments WHERE AppointmentID = @id AND Status = 'Cancelled';",
-                    cmd => cmd.Parameters.AddWithValue("@id", appointmentId)) > 0;
+                    "DELETE FROM Appointments WHERE AppointmentId = @id AND Status = 'Cancelled';",
+                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId) > 0;
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error deleting appointment: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
         public Task<bool> DeleteCancelledAsync(int appointmentId) => Task.Run(() => DeleteCancelled(appointmentId));
 
         // ── Waiting Queue ─────────────────────────────────────────────────────
-        /// <summary>
-        /// Today's open appointments, ordered: In Consultation, then Waiting by ticket, then Scheduled by slot.
-        /// </summary>
         public List<Appointment> GetTodayQueue()
         {
             string sql = SelectJoined + $@"
                 WHERE a.AppointmentDate = @today AND a.Status IN {ActiveStatusList};";
             try
             {
-                DataTable dt = DatabaseHelper.GetDataTable(sql,
-                    cmd => cmd.Parameters.AddWithValue("@today", DateTime.Today.ToString(DateFormat)));
+                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
+                {
+                    conn.Open();
+                    using (var cmd = new SqlCommand(sql, conn))
+                    {
+                        cmd.Parameters.Add("@today", SqlDbType.Date).Value = DateTime.Today;
+                        using (var adapter = new SqlDataAdapter(cmd))
+                        {
+                            DataTable dt = new DataTable();
+                            adapter.Fill(dt);
 
-                return dt.Rows.Cast<DataRow>()
-                         .Select(MapRow)
-                         .OrderBy(a => a.Status == Appointment.StatusInConsultation ? 0
-                                     : a.Status == Appointment.StatusWaiting ? 1 : 2)
-                         .ThenBy(a => a.QueueNumber ?? int.MaxValue)
-                         .ThenBy(a => a.SlotTime)
-                         .ToList();
+                            return dt.Rows.Cast<DataRow>()
+                                     .Select(MapRow)
+                                     .OrderBy(a => a.Status == Appointment.StatusInConsultation ? 0
+                                                 : a.Status == Appointment.StatusWaiting ? 1 : 2)
+                                     .ThenBy(a => a.QueueNumber ?? int.MaxValue)
+                                     .ThenBy(a => a.SlotTime)
+                                     .ToList();
+                        }
+                    }
+                }
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error loading today's queue: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
         public Task<List<Appointment>> GetTodayQueueAsync() => Task.Run(() => GetTodayQueue());
 
-        /// <summary>Number of appointments completed today.</summary>
+        /// <summary>Number of appointments completed today (ExecuteScalar – connected).</summary>
         public int GetCompletedTodayCount()
         {
             try
             {
                 object r = DatabaseHelper.ExecuteScalar(
                     "SELECT COUNT(1) FROM Appointments WHERE AppointmentDate = @today AND Status = 'Completed';",
-                    cmd => cmd.Parameters.AddWithValue("@today", DateTime.Today.ToString(DateFormat)));
+                    cmd => cmd.Parameters.Add("@today", SqlDbType.Date).Value = DateTime.Today);
                 return Convert.ToInt32(r);
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error counting completed visits: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
         public Task<int> GetCompletedTodayCountAsync() => Task.Run(() => GetCompletedTodayCount());
 
         /// <summary>
-        /// Check-in: Scheduled -> Waiting, assigning the next sequential ticket number for that day.
-        /// The number is computed inside the UPDATE so two receptionists can never get the same ticket.
+        /// Check-in: Scheduled -> Waiting, assigning the next sequential ticket number.
+        /// Uses ChangeStatus which wraps in a SqlTransaction with audit logging.
         /// </summary>
-        public bool CheckIn(int appointmentId)
+        public bool CheckIn(int appointmentId, string performedBy = "System")
         {
-            string sql = @"
-                UPDATE Appointments SET
-                    Status      = 'Waiting',
-                    QueueNumber = COALESCE(QueueNumber,
-                                  (SELECT COALESCE(MAX(q.QueueNumber), 0) + 1 FROM Appointments q
-                                   WHERE q.AppointmentDate = Appointments.AppointmentDate)),
-                    CheckInTime = COALESCE(CheckInTime, @now)
-                WHERE AppointmentID = @id AND Status = 'Scheduled';";
-            try
-            {
-                return DatabaseHelper.ExecuteNonQuery(sql, cmd =>
-                {
-                    cmd.Parameters.AddWithValue("@id", appointmentId);
-                    cmd.Parameters.AddWithValue("@now", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-                }) > 0;
-            }
-            catch (Exception ex)
-            {
-                throw new Exception("Error checking in patient: " + ex.Message, ex);
-            }
+            return ChangeStatus(appointmentId, Appointment.StatusScheduled, Appointment.StatusWaiting, performedBy);
         }
 
-        public Task<bool> CheckInAsync(int appointmentId) => Task.Run(() => CheckIn(appointmentId));
+        public Task<bool> CheckInAsync(int appointmentId, string performedBy = "System")
+            => Task.Run(() => CheckIn(appointmentId, performedBy));
 
-        // ── Reports ───────────────────────────────────────────────────────────
-        /// <summary>
-        /// Totals and per-doctor breakdown for appointments dated between from and to (inclusive).
-        /// Revenue is estimated as the doctor's consultation fee for each Completed visit.
-        /// </summary>
+        // ── Reports (SqlDataAdapter – Disconnected) ───────────────────────────
         public ClinicReport GetReport(DateTime from, DateTime to)
         {
             var report = new ClinicReport();
             string sql = @"
                 SELECT d.FullName AS DoctorName, d.Specialty,
-                       COUNT(a.AppointmentID)                                         AS Total,
+                       COUNT(a.AppointmentId)                                         AS Total,
                        SUM(CASE WHEN a.Status = 'Completed' THEN 1 ELSE 0 END)        AS Completed,
                        SUM(CASE WHEN a.Status = 'Cancelled' THEN 1 ELSE 0 END)        AS Cancelled,
                        SUM(CASE WHEN a.Status = 'Completed' THEN d.ConsultationFee ELSE 0 END) AS Revenue
                 FROM   Appointments a
-                JOIN   Doctors d ON d.DoctorID = a.DoctorID
+                JOIN   Doctors d ON d.DoctorId = a.DoctorId
                 WHERE  a.AppointmentDate BETWEEN @from AND @to
-                GROUP  BY d.DoctorID, d.FullName, d.Specialty
+                GROUP  BY d.DoctorId, d.FullName, d.Specialty
                 ORDER  BY Total DESC, d.FullName;";
             try
             {
-                DataTable dt = DatabaseHelper.GetDataTable(sql, cmd =>
+                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
                 {
-                    cmd.Parameters.AddWithValue("@from", from.Date.ToString(DateFormat));
-                    cmd.Parameters.AddWithValue("@to", to.Date.ToString(DateFormat));
-                });
-
-                foreach (DataRow row in dt.Rows)
-                {
-                    report.Doctors.Add(new DoctorReportRow
+                    conn.Open();
+                    using (var cmd = new SqlCommand(sql, conn))
                     {
-                        DoctorName   = row["DoctorName"].ToString(),
-                        Specialty    = row["Specialty"].ToString(),
-                        Appointments = ToInt(row["Total"]),
-                        Completed    = ToInt(row["Completed"]),
-                        Cancelled    = ToInt(row["Cancelled"]),
-                        RevenueEgp   = ToDecimal(row["Revenue"])
-                    });
+                        cmd.Parameters.Add("@from", SqlDbType.Date).Value = from.Date;
+                        cmd.Parameters.Add("@to", SqlDbType.Date).Value = to.Date;
+
+                        using (var adapter = new SqlDataAdapter(cmd))
+                        {
+                            DataTable dt = new DataTable();
+                            adapter.Fill(dt);
+
+                            foreach (DataRow row in dt.Rows)
+                            {
+                                report.Doctors.Add(new DoctorReportRow
+                                {
+                                    DoctorName   = row["DoctorName"].ToString(),
+                                    Specialty    = row["Specialty"].ToString(),
+                                    Appointments = ToInt(row["Total"]),
+                                    Completed    = ToInt(row["Completed"]),
+                                    Cancelled    = ToInt(row["Cancelled"]),
+                                    RevenueEgp   = ToDecimal(row["Revenue"])
+                                });
+                            }
+                        }
+                    }
                 }
 
                 report.Summary = new ReportSummary
@@ -404,9 +495,9 @@ namespace ClinicManagementSystem.DAL
                 };
                 return report;
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error generating report: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
@@ -418,24 +509,18 @@ namespace ClinicManagementSystem.DAL
 
         private static Appointment MapRow(DataRow row)
         {
-            DateTime? checkIn = null;
-            if (row["CheckInTime"] != DBNull.Value &&
-                DateTime.TryParse(row["CheckInTime"].ToString(), CultureInfo.InvariantCulture,
-                                  DateTimeStyles.None, out DateTime ci))
-                checkIn = ci;
-
             return new Appointment
             {
-                AppointmentID   = Convert.ToInt32(row["AppointmentID"]),
-                PatientID       = Convert.ToInt32(row["PatientID"]),
-                DoctorID        = Convert.ToInt32(row["DoctorID"]),
-                AppointmentDate = DateTime.ParseExact(row["AppointmentDate"].ToString(), DateFormat, CultureInfo.InvariantCulture),
+                AppointmentID   = Convert.ToInt32(row["AppointmentId"]),
+                PatientID       = Convert.ToInt32(row["PatientId"]),
+                DoctorID        = Convert.ToInt32(row["DoctorId"]),
+                AppointmentDate = Convert.ToDateTime(row["AppointmentDate"]),
                 TimeSlot        = row["TimeSlot"].ToString(),
                 Status          = row["Status"].ToString(),
-                QueueNumber     = row["QueueNumber"] == DBNull.Value ? (int?)null : Convert.ToInt32(row["QueueNumber"]),
-                CheckInTime     = checkIn,
-                Notes           = row["Notes"] == DBNull.Value ? null : row["Notes"].ToString(),
-                CreatedAt       = Convert.ToDateTime(row["CreatedAt"], CultureInfo.InvariantCulture),
+                QueueNumber     = row["TicketNumber"] == DBNull.Value ? (int?)null : Convert.ToInt32(row["TicketNumber"]),
+                CheckInTime     = null, // SQL Server schema uses TicketNumber instead of separate CheckInTime
+                Notes           = null, // Notes removed in SQL Server schema; kept in model for display compatibility
+                CreatedAt       = Convert.ToDateTime(row["CreatedAt"]),
                 PatientName     = row["PatientName"].ToString(),
                 DoctorName      = row["DoctorName"].ToString(),
                 Specialty       = row["Specialty"].ToString(),

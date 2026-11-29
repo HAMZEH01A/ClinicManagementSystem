@@ -1,69 +1,117 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
+using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
     public partial class FrmAppointments : Form
     {
-        private static readonly Font StatusFont = new Font("Segoe UI", 9F, FontStyle.Bold);
+        private static readonly Font StatusFont = new Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
 
         private readonly AppointmentDAL _dal = new AppointmentDAL();
-        private readonly DoctorDAL _doctorDal = new DoctorDAL();
-        private readonly PatientDAL _patientDal = new PatientDAL();
+        private BindingSource _bindingSource;
+        private DataTable _appointmentsTable;
 
         private List<Doctor> _doctors = new List<Doctor>();
         private int _editingId = 0;          // 0 = booking a new appointment
-        private int _loadVersion = 0;        // discards out-of-order search results while typing
         private bool _suppressFilterEvents = false;
-        private bool _binding = false;
+        private bool _isSelecting = false;
 
         public FrmAppointments()
         {
             InitializeComponent();
         }
 
-        private async void FrmAppointments_Load(object sender, EventArgs e)
+        private void FrmAppointments_Load(object sender, EventArgs e)
         {
             if (DesignMode) return;
+
+            ConfigureGridColumns();
 
             dtpAppointmentDate.MinDate = new DateTime(2000, 1, 1);
             dtpAppointmentDate.MaxDate = new DateTime(2035, 12, 31);
             dtpAppointmentDate.Value = DateTime.Today;
+
+            dtpFilterDate.MinDate = new DateTime(2000, 1, 1);
+            dtpFilterDate.MaxDate = new DateTime(2035, 12, 31);
             dtpFilterDate.Value = DateTime.Today;
 
-            await LoadLookupsAsync();
+            LoadLookups();
             SetNewBookingMode();
-            await LoadAppointmentsAsync();
+            LoadAppointments();
         }
 
-        // ── Lookups (dropdowns) ───────────────────────────────────────────────
-        private async Task LoadLookupsAsync()
+        private void ConfigureGridColumns()
+        {
+            dgvAppointments.AutoGenerateColumns = false;
+            colApptID.DataPropertyName = "DisplayCode";
+            colPatientName.DataPropertyName = "PatientName";
+            colDoctorName.DataPropertyName = "DoctorName";
+            colSpecialty.DataPropertyName = "Specialty";
+            colDate.DataPropertyName = "AppointmentDateFormatted";
+            colTimeSlot.DataPropertyName = "TimeSlot";
+            colStatus.DataPropertyName = "Status";
+            colFee.DataPropertyName = "FeeDisplay";
+        }
+
+        // ── Connected Access: SqlDataReader for populating ComboBox lookups ───
+        private void LoadLookups()
         {
             try
             {
-                Task<List<Doctor>> doctorsTask = _doctorDal.GetAllAsync();
-                Task<List<Patient>> patientsTask = _patientDal.GetAllAsync();
-                await Task.WhenAll(doctorsTask, patientsTask);
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                conn.Open();
 
-                _doctors = doctorsTask.Result;
-
+                // 1. Doctors lookup
+                _doctors.Clear();
                 cmbDoctor.BeginUpdate();
                 cmbDoctor.Items.Clear();
-                foreach (Doctor d in _doctors)
-                    cmbDoctor.Items.Add(new ComboItem(d.DoctorID, $"{d.FullName} - {d.Specialty}"));
+                string docSql = "SELECT DoctorId, FullName, Specialty, WorkingDays, ConsultationFee FROM Doctors ORDER BY FullName ASC;";
+                using (var cmd = new SqlCommand(docSql, conn))
+                using (var reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        int id = reader.GetInt32(0);
+                        string name = reader.GetString(1);
+                        string spec = reader.GetString(2);
+                        string days = reader.IsDBNull(3) ? "" : reader.GetString(3);
+                        decimal fee = reader.GetDecimal(4);
+
+                        _doctors.Add(new Doctor { DoctorID = id, FullName = name, Specialty = spec, WorkingDays = days, ConsultationFee = fee });
+                        cmbDoctor.Items.Add(new ComboItem(id, $"{name} - {spec}"));
+                    }
+                }
                 cmbDoctor.EndUpdate();
 
+                // 2. Patients lookup
                 cmbPatient.BeginUpdate();
                 cmbPatient.Items.Clear();
-                foreach (Patient p in patientsTask.Result)
-                    cmbPatient.Items.Add(new ComboItem(p.PatientID, $"{p.FullName} ({p.Phone})"));
+                string patSql = "SELECT PatientId, FullName, Phone FROM Patients ORDER BY FullName ASC;";
+                using (var cmd = new SqlCommand(patSql, conn))
+                using (var reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        int id = reader.GetInt32(0);
+                        string name = reader.GetString(1);
+                        string phone = reader.GetString(2);
+                        cmbPatient.Items.Add(new ComboItem(id, $"{name} ({phone})"));
+                    }
+                }
                 cmbPatient.EndUpdate();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Loading Lookups");
             }
             catch (Exception ex)
             {
@@ -82,73 +130,88 @@ namespace ClinicManagementSystem.Forms
                     return;
                 }
             }
-            // The doctor/patient was deactivated after booking; keep the history editable.
             var inactive = new ComboItem(id, fallbackText + " (inactive)");
             combo.Items.Add(inactive);
             combo.SelectedItem = inactive;
         }
 
-        // ── Load / Search / Filter (parameterized SQL) ────────────────────────
-        private async Task LoadAppointmentsAsync()
+        // ── Disconnected Access (SqlDataAdapter + DataTable + BindingSource) ──
+        private void LoadAppointments()
         {
-            int version = ++_loadVersion;
-
             string keyword = txtSearch.Text.Trim();
             string status = cmbFilterStatus.SelectedIndex > 0 ? cmbFilterStatus.SelectedItem.ToString() : null;
             DateTime? date = chkFilterDate.Checked ? dtpFilterDate.Value.Date : (DateTime?)null;
 
             lblCount.Text = "Loading...";
             UseWaitCursor = true;
+
+            string query = @"
+                SELECT a.AppointmentId,
+                       'APT-' + RIGHT('000' + CAST(a.AppointmentId AS VARCHAR(10)), 3) AS DisplayCode,
+                       a.PatientId, a.DoctorId,
+                       a.AppointmentDate,
+                       FORMAT(a.AppointmentDate, 'yyyy-MM-dd') AS AppointmentDateFormatted,
+                       a.TimeSlot, a.Status, a.TicketNumber,
+                       p.FullName AS PatientName,
+                       d.FullName AS DoctorName, d.Specialty,
+                       CAST(CAST(d.ConsultationFee AS DECIMAL(10,2)) AS VARCHAR(20)) + ' EGP' AS FeeDisplay
+                FROM   Appointments a
+                JOIN   Patients p ON p.PatientId = a.PatientId
+                JOIN   Doctors  d ON d.DoctorId  = a.DoctorId
+                WHERE  (@kw IS NULL OR p.FullName LIKE @kw OR d.FullName LIKE @kw OR d.Specialty LIKE @kw)
+                  AND  (@status IS NULL OR a.Status = @status)
+                  AND  (@date IS NULL OR a.AppointmentDate = @date)
+                ORDER  BY a.AppointmentDate DESC, a.TimeSlot ASC;";
+
             try
             {
-                List<Appointment> list = await _dal.SearchAsync(keyword, status, date);
-                if (version != _loadVersion || IsDisposed) return;   // a newer search superseded this one
-                BindGrid(list);
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                using var cmd = new SqlCommand(query, conn);
+
+                cmd.Parameters.Add("@kw", SqlDbType.NVarChar, 200).Value =
+                    string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword.Trim()}%";
+                cmd.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value =
+                    string.IsNullOrWhiteSpace(status) ? (object)DBNull.Value : status;
+                cmd.Parameters.Add("@date", SqlDbType.Date).Value =
+                    date.HasValue ? (object)date.Value.Date : DBNull.Value;
+
+                using var adapter = new SqlDataAdapter(cmd);
+                _appointmentsTable = new DataTable();
+                adapter.Fill(_appointmentsTable);
+
+                _bindingSource = new BindingSource();
+                _bindingSource.DataSource = _appointmentsTable;
+                dgvAppointments.DataSource = _bindingSource;
+
+                // Colorize rows based on status
+                foreach (DataGridViewRow row in dgvAppointments.Rows)
+                {
+                    if (row.DataBoundItem is DataRowView drv)
+                    {
+                        string st = drv["Status"].ToString();
+                        row.Cells["colStatus"].Style.ForeColor = StatusColor(st);
+                        row.Cells["colStatus"].Style.Font = StatusFont;
+                    }
+                }
+
+                lblCount.Text = $"Total Appointments: {_appointmentsTable.Rows.Count}";
+                dgvAppointments.ClearSelection();
+                SetNewBookingMode();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Loading Appointments");
             }
             catch (Exception ex)
             {
-                if (version != _loadVersion || IsDisposed) return;
                 lblCount.Text = "Load failed";
                 MessageBox.Show("Error loading appointments:\n" + ex.Message,
                     "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
-                if (version == _loadVersion && !IsDisposed) UseWaitCursor = false;
+                UseWaitCursor = false;
             }
-        }
-
-        private void BindGrid(List<Appointment> list)
-        {
-            _binding = true;
-            try
-            {
-                dgvAppointments.Rows.Clear();
-                foreach (Appointment a in list)
-                {
-                    int idx = dgvAppointments.Rows.Add(
-                        a.DisplayCode,
-                        a.PatientName,
-                        a.DoctorName,
-                        a.Specialty,
-                        a.AppointmentDate.ToString("yyyy-MM-dd"),
-                        a.TimeSlot,
-                        a.Status,
-                        a.ConsultationFee.ToString("N0") + " EGP");
-
-                    DataGridViewRow row = dgvAppointments.Rows[idx];
-                    row.Tag = a;
-                    row.Cells["colStatus"].Style.ForeColor = StatusColor(a.Status);
-                    row.Cells["colStatus"].Style.Font = StatusFont;
-                }
-                dgvAppointments.ClearSelection();
-                lblCount.Text = $"Total Appointments: {list.Count}";
-            }
-            finally
-            {
-                _binding = false;
-            }
-            UpdateCancelButton(null);
         }
 
         private static Color StatusColor(string status)
@@ -164,32 +227,32 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private async void txtSearch_TextChanged(object sender, EventArgs e)
+        private void txtSearch_TextChanged(object sender, EventArgs e)
         {
             if (_suppressFilterEvents) return;
-            await LoadAppointmentsAsync();
+            LoadAppointments();
         }
 
-        private async void cmbFilterStatus_SelectedIndexChanged(object sender, EventArgs e)
+        private void cmbFilterStatus_SelectedIndexChanged(object sender, EventArgs e)
         {
             if (_suppressFilterEvents || DesignMode) return;
-            await LoadAppointmentsAsync();
+            LoadAppointments();
         }
 
-        private async void dtpFilterDate_ValueChanged(object sender, EventArgs e)
+        private void dtpFilterDate_ValueChanged(object sender, EventArgs e)
         {
             if (_suppressFilterEvents || !chkFilterDate.Checked) return;
-            await LoadAppointmentsAsync();
+            LoadAppointments();
         }
 
-        private async void chkFilterDate_CheckedChanged(object sender, EventArgs e)
+        private void chkFilterDate_CheckedChanged(object sender, EventArgs e)
         {
             dtpFilterDate.Enabled = chkFilterDate.Checked;
             if (_suppressFilterEvents) return;
-            await LoadAppointmentsAsync();
+            LoadAppointments();
         }
 
-        private async void btnResetFilter_Click(object sender, EventArgs e)
+        private void btnResetFilter_Click(object sender, EventArgs e)
         {
             _suppressFilterEvents = true;
             try
@@ -203,53 +266,55 @@ namespace ClinicManagementSystem.Forms
             {
                 _suppressFilterEvents = false;
             }
-            await LoadAppointmentsAsync();
+            LoadAppointments();
         }
 
-        private async void btnRefresh_Click(object sender, EventArgs e)
+        private void btnRefresh_Click(object sender, EventArgs e)
         {
-            await LoadLookupsAsync();
-            await LoadAppointmentsAsync();
+            LoadLookups();
+            LoadAppointments();
         }
 
-        // ── Selection -> edit panel ───────────────────────────────────────────
-        private Appointment SelectedAppointment =>
-            dgvAppointments.SelectedRows.Count > 0 ? dgvAppointments.SelectedRows[0].Tag as Appointment : null;
+        // ── Selection -> Detail Panel via BindingSource.Current (DataRowView) ─
+        private DataRowView CurrentDataRow =>
+            _bindingSource?.Current is DataRowView drv ? drv : null;
 
         private void dgvAppointments_SelectionChanged(object sender, EventArgs e)
         {
-            if (_binding) return;
+            if (_isSelecting) return;
 
-            Appointment a = SelectedAppointment;
-            UpdateCancelButton(a);
-            if (a == null) return;
+            DataRowView row = CurrentDataRow;
+            UpdateCancelButton(row);
+            if (row == null) return;
 
-            _editingId = a.AppointmentID;
-            SelectComboById(cmbPatient, a.PatientID, a.PatientName);
-            SelectComboById(cmbDoctor, a.DoctorID, $"{a.DoctorName} - {a.Specialty}");
+            _editingId = Convert.ToInt32(row["AppointmentId"]);
+            SelectComboById(cmbPatient, Convert.ToInt32(row["PatientId"]), row["PatientName"].ToString());
+            SelectComboById(cmbDoctor, Convert.ToInt32(row["DoctorId"]), $"{row["DoctorName"]} - {row["Specialty"]}");
 
-            DateTime date = a.AppointmentDate;
-            if (date < dtpAppointmentDate.MinDate) date = dtpAppointmentDate.MinDate;
-            else if (date > dtpAppointmentDate.MaxDate) date = dtpAppointmentDate.MaxDate;
-            dtpAppointmentDate.Value = date;
+            if (DateTime.TryParse(row["AppointmentDate"].ToString(), out DateTime date))
+            {
+                if (date < dtpAppointmentDate.MinDate) date = dtpAppointmentDate.MinDate;
+                else if (date > dtpAppointmentDate.MaxDate) date = dtpAppointmentDate.MaxDate;
+                dtpAppointmentDate.Value = date;
+            }
 
-            int sIdx = cmbTimeSlot.FindStringExact(a.TimeSlot);
-            if (sIdx < 0) sIdx = cmbTimeSlot.Items.Add(a.TimeSlot);
+            string slot = row["TimeSlot"].ToString();
+            int sIdx = cmbTimeSlot.FindStringExact(slot);
+            if (sIdx < 0) sIdx = cmbTimeSlot.Items.Add(slot);
             cmbTimeSlot.SelectedIndex = sIdx;
 
-            int stIdx = cmbStatus.FindStringExact(a.Status);
+            string status = row["Status"].ToString();
+            int stIdx = cmbStatus.FindStringExact(status);
             if (stIdx >= 0) cmbStatus.SelectedIndex = stIdx;
             cmbStatus.Enabled = true;
 
-            txtNotes.Text = a.Notes ?? "";
-
-            lblBookingTitle.Text = $"Edit Appointment {a.DisplayCode}";
+            lblBookingTitle.Text = $"Edit Appointment {row["DisplayCode"]}";
             btnConfirmBooking.Text = "Update Appointment";
         }
 
-        private void UpdateCancelButton(Appointment a)
+        private void UpdateCancelButton(DataRowView row)
         {
-            if (a != null && a.Status == Appointment.StatusCancelled)
+            if (row != null && row["Status"].ToString() == Appointment.StatusCancelled)
             {
                 btnCancelSelected.Text = "Delete Record";
                 btnCancelSelected.Enabled = true;
@@ -257,7 +322,7 @@ namespace ClinicManagementSystem.Forms
             else
             {
                 btnCancelSelected.Text = "Cancel Selected";
-                btnCancelSelected.Enabled = a != null && Appointment.IsActiveStatus(a.Status);
+                btnCancelSelected.Enabled = row != null && Appointment.IsActiveStatus(row["Status"].ToString());
             }
         }
 
@@ -268,7 +333,6 @@ namespace ClinicManagementSystem.Forms
         }
 
         private void btnCancelBooking_Click(object sender, EventArgs e) => SetNewBookingMode();
-
         private void btnClearBooking_Click(object sender, EventArgs e) => SetNewBookingMode();
 
         private void SetNewBookingMode()
@@ -279,55 +343,63 @@ namespace ClinicManagementSystem.Forms
             dtpAppointmentDate.Value = DateTime.Today;
             if (cmbTimeSlot.Items.Count > 0) cmbTimeSlot.SelectedIndex = 0;
             cmbStatus.SelectedIndex = cmbStatus.FindStringExact(Appointment.StatusScheduled);
-            cmbStatus.Enabled = false;   // new bookings always start as Scheduled
+            cmbStatus.Enabled = false;
             txtNotes.Clear();
             lblBookingTitle.Text = "Book New Appointment";
             btnConfirmBooking.Text = "Confirm Booking";
 
-            _binding = true;
+            _isSelecting = true;
             dgvAppointments.ClearSelection();
-            _binding = false;
+            _isSelecting = false;
             UpdateCancelButton(null);
         }
 
-        // ── Cancel / Delete ───────────────────────────────────────────────────
-        private async void btnCancelSelected_Click(object sender, EventArgs e)
+        // ── Cancel / Delete Selected ──────────────────────────────────────────
+        private void btnCancelSelected_Click(object sender, EventArgs e)
         {
-            Appointment a = SelectedAppointment;
-            if (a == null)
+            DataRowView row = CurrentDataRow;
+            if (row == null)
             {
                 MessageBox.Show("Please select an appointment first.", "No Selection",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
+            int apptId = Convert.ToInt32(row["AppointmentId"]);
+            string status = row["Status"].ToString();
+            string displayCode = row["DisplayCode"].ToString();
+
             btnCancelSelected.Enabled = false;
             try
             {
-                if (a.Status == Appointment.StatusCancelled)
+                if (status == Appointment.StatusCancelled)
                 {
-                    if (MessageBox.Show($"Permanently delete cancelled appointment {a.DisplayCode} for {a.PatientName}?",
+                    if (MessageBox.Show($"Permanently delete cancelled appointment {displayCode} for {row["PatientName"]}?",
                             "Confirm Delete", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                         return;
 
-                    bool deleted = await _dal.DeleteCancelledAsync(a.AppointmentID);
-                    MessageBox.Show(deleted ? "Appointment record deleted." : "The record could not be deleted (it may have changed).",
+                    bool deleted = _dal.DeleteCancelled(apptId);
+                    MessageBox.Show(deleted ? "Appointment record deleted." : "The record could not be deleted.",
                         "Delete", MessageBoxButtons.OK, deleted ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
                 else
                 {
-                    if (MessageBox.Show($"Cancel appointment {a.DisplayCode} for {a.PatientName} with {a.DoctorName} " +
-                                        $"on {a.AppointmentDate:yyyy-MM-dd} at {a.TimeSlot}?",
+                    if (MessageBox.Show($"Cancel appointment {displayCode} for {row["PatientName"]} with {row["DoctorName"]} " +
+                                        $"on {Convert.ToDateTime(row["AppointmentDate"]):yyyy-MM-dd} at {row["TimeSlot"]}?",
                             "Confirm Cancel", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                         return;
 
-                    bool cancelled = await _dal.CancelAsync(a.AppointmentID);
-                    MessageBox.Show(cancelled ? "Appointment marked as Cancelled." : "Only Scheduled / Waiting / In Consultation appointments can be cancelled.",
+                    bool cancelled = _dal.Cancel(apptId);
+                    MessageBox.Show(cancelled ? "Appointment marked as Cancelled." : "Only active appointments can be cancelled.",
                         "Cancel", MessageBoxButtons.OK, cancelled ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
 
-                SetNewBookingMode();
-                await LoadAppointmentsAsync();
+                // Re-fill and rebind DataTable / BindingSource immediately
+                LoadAppointments();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Cancel/Delete Appointment");
             }
             catch (Exception ex)
             {
@@ -336,13 +408,14 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                UpdateCancelButton(SelectedAppointment);
+                UpdateCancelButton(CurrentDataRow);
             }
         }
 
-        // ── Book / Update ─────────────────────────────────────────────────────
-        private async void btnConfirmBooking_Click(object sender, EventArgs e)
+        // ── Book / Update with SqlTransaction ─────────────────────────────────
+        private void btnConfirmBooking_Click(object sender, EventArgs e)
         {
+            // Pre-Database Input Validation
             if (!(cmbPatient.SelectedItem is ComboItem patient) || !(cmbDoctor.SelectedItem is ComboItem doctor))
             {
                 MessageBox.Show("Please select a Patient and a Doctor.", "Validation",
@@ -364,8 +437,7 @@ namespace ClinicManagementSystem.Forms
                 DoctorID        = doctor.Id,
                 AppointmentDate = dtpAppointmentDate.Value.Date,
                 TimeSlot        = cmbTimeSlot.SelectedItem.ToString(),
-                Status          = isNew ? Appointment.StatusScheduled : cmbStatus.SelectedItem?.ToString() ?? Appointment.StatusScheduled,
-                Notes           = txtNotes.Text
+                Status          = isNew ? Appointment.StatusScheduled : cmbStatus.SelectedItem?.ToString() ?? Appointment.StatusScheduled
             };
             bool active = Appointment.IsActiveStatus(appt.Status);
 
@@ -395,17 +467,17 @@ namespace ClinicManagementSystem.Forms
             UseWaitCursor = true;
             try
             {
+                // Connected Access: Check for conflicts using ExecuteScalar
                 if (active)
                 {
-                    // Double-booking validation (doctor, then patient)
-                    if (await _dal.DoctorHasConflictAsync(appt.DoctorID, appt.AppointmentDate, appt.TimeSlot, appt.AppointmentID))
+                    if (_dal.DoctorHasConflict(appt.DoctorID, appt.AppointmentDate, appt.TimeSlot, appt.AppointmentID))
                     {
                         MessageBox.Show($"{doctor.Text} already has an active appointment on " +
                                         $"{appt.AppointmentDate:yyyy-MM-dd} at {appt.TimeSlot}.\n\nPlease choose another time slot or date.",
                             "Double Booking", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
-                    if (await _dal.PatientHasConflictAsync(appt.PatientID, appt.AppointmentDate, appt.TimeSlot, appt.AppointmentID))
+                    if (_dal.PatientHasConflict(appt.PatientID, appt.AppointmentDate, appt.TimeSlot, appt.AppointmentID))
                     {
                         MessageBox.Show($"This patient already has another appointment on " +
                                         $"{appt.AppointmentDate:yyyy-MM-dd} at {appt.TimeSlot}.",
@@ -414,22 +486,25 @@ namespace ClinicManagementSystem.Forms
                     }
                 }
 
+                string currentUser = FrmLogin.CurrentUser?.Username ?? "System";
+
                 if (isNew)
                 {
-                    int newId = await _dal.InsertAsync(appt);
+                    // Executes inside a multi-step SqlTransaction with ClinicAuditLog
+                    int newId = _dal.Insert(appt, currentUser);
                     if (newId == 0)
                     {
                         MessageBox.Show("That slot was just taken by another booking. Please choose a different time.",
                             "Double Booking", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
-                    MessageBox.Show($"Appointment APT-{newId:000} booked!\n\nPatient : {patient.Text}\nDoctor  : {doctor.Text}\n" +
+                    MessageBox.Show($"Appointment APT-{newId:000} booked successfully!\n\nPatient : {patient.Text}\nDoctor  : {doctor.Text}\n" +
                                     $"Date    : {appt.AppointmentDate:yyyy-MM-dd}\nSlot    : {appt.TimeSlot}",
                         "Booking Confirmed", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 else
                 {
-                    bool updated = await _dal.UpdateAsync(appt);
+                    bool updated = _dal.Update(appt);
                     if (!updated)
                     {
                         MessageBox.Show("The appointment could not be updated: the slot is taken or the record no longer exists.",
@@ -440,8 +515,12 @@ namespace ClinicManagementSystem.Forms
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
 
-                SetNewBookingMode();
-                await LoadAppointmentsAsync();
+                // Re-fill and rebind DataTable / BindingSource immediately
+                LoadAppointments();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Saving Appointment");
             }
             catch (Exception ex)
             {
@@ -455,10 +534,6 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        /// <summary>
-        /// Interprets WorkingDays text such as "Sun, Tue, Thu" or "Daily except Fri".
-        /// Unrecognised text is treated as "works every day" so it never blocks a booking.
-        /// </summary>
         private static bool WorksOn(string workingDays, DayOfWeek day)
         {
             if (string.IsNullOrWhiteSpace(workingDays)) return true;
@@ -473,6 +548,34 @@ namespace ClinicManagementSystem.Forms
             var days = tokens.Where(t => t.Length >= 3 && known.Contains(t.Substring(0, 3)))
                              .Select(t => t.Substring(0, 3)).ToList();
             return days.Count == 0 || days.Contains(abbrev);
+        }
+
+        // ── Explicit SqlException Handler ─────────────────────────────────────
+        private void HandleSqlException(SqlException ex, string operation)
+        {
+            switch (ex.Number)
+            {
+                case 2627:
+                case 2601:
+                    MessageBox.Show("Duplicate record detected. This entry already exists.",
+                        "Duplicate Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    break;
+                case 547:
+                    MessageBox.Show("Cannot delete this record because it is linked to existing appointments.",
+                        "Foreign Key Constraint", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    break;
+                case 2:
+                case -1:
+                case 53:
+                case 4060:
+                    MessageBox.Show("Unable to connect to SQL Server LocalDB. Please ensure LocalDB is running.",
+                        "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    break;
+                default:
+                    MessageBox.Show($"{operation} failed: " + ex.Message,
+                        "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    break;
+            }
         }
     }
 }

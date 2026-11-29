@@ -4,66 +4,86 @@ using System.Data;
 using System.Threading.Tasks;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
-using Microsoft.Data.Sqlite;
+using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.DAL
 {
     /// <summary>
-    /// Data Access Layer for Patients, powered by portable local SQLite.
+    /// Data Access Layer for Patients, powered by SQL Server LocalDB.
+    /// Uses SqlDataAdapter + DataTable (disconnected) for reads
+    /// and parameterized SqlCommand for writes.
+    /// Includes explicit SqlException handling.
     /// </summary>
     public class PatientDAL
     {
-        // ── Get All ───────────────────────────────────────────────────────────
+        // ── Get All (SqlDataAdapter – Disconnected) ───────────────────────────
         public List<Patient> GetAll()
         {
             var list = new List<Patient>();
-            string sql = @"SELECT PatientID, FullName, Gender, DateOfBirth, Phone,
-                                  Address, MedicalHistoryNotes, IsActive, CreatedAt
+            string sql = @"SELECT PatientId, FullName, Gender, DateOfBirth, Phone,
+                                  Address, MedicalHistory
                            FROM   Patients
-                           WHERE  IsActive = 1
-                           ORDER  BY FullName COLLATE NOCASE ASC;";
+                           ORDER  BY FullName ASC;";
             try
             {
-                DataTable dt = DatabaseHelper.GetDataTable(sql);
-                foreach (DataRow row in dt.Rows)
-                    list.Add(MapRow(row));
+                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
+                {
+                    conn.Open();
+                    using (var cmd = new SqlCommand(sql, conn))
+                    using (var adapter = new SqlDataAdapter(cmd))
+                    {
+                        DataTable dt = new DataTable();
+                        adapter.Fill(dt);
+                        foreach (DataRow row in dt.Rows)
+                            list.Add(MapRow(row));
+                    }
+                }
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error loading patients: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
             return list;
         }
 
         public Task<List<Patient>> GetAllAsync() => Task.Run(() => GetAll());
 
-        // ── Search ────────────────────────────────────────────────────────────
+        // ── Search (SqlDataAdapter – Disconnected) ────────────────────────────
         public List<Patient> Search(string keyword, string filterGender = null)
         {
             var list = new List<Patient>();
-            string sql = @"SELECT PatientID, FullName, Gender, DateOfBirth, Phone,
-                                  Address, MedicalHistoryNotes, IsActive, CreatedAt
+            string sql = @"SELECT PatientId, FullName, Gender, DateOfBirth, Phone,
+                                  Address, MedicalHistory
                            FROM   Patients
-                           WHERE  IsActive = 1
-                             AND  (@keyword IS NULL OR FullName LIKE @keyword
+                           WHERE  (@keyword IS NULL OR FullName LIKE @keyword
                                    OR Phone LIKE @keyword OR Address LIKE @keyword)
                              AND  (@gender  IS NULL OR Gender = @gender)
-                           ORDER  BY FullName COLLATE NOCASE ASC;";
+                           ORDER  BY FullName ASC;";
             try
             {
-                DataTable dt = DatabaseHelper.GetDataTable(sql, cmd =>
+                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
                 {
-                    cmd.Parameters.AddWithValue("@keyword",
-                        string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%");
-                    cmd.Parameters.AddWithValue("@gender",
-                        string.IsNullOrWhiteSpace(filterGender) ? (object)DBNull.Value : filterGender);
-                });
-                foreach (DataRow row in dt.Rows)
-                    list.Add(MapRow(row));
+                    conn.Open();
+                    using (var cmd = new SqlCommand(sql, conn))
+                    {
+                        cmd.Parameters.Add("@keyword", SqlDbType.NVarChar, 200).Value =
+                            string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%";
+                        cmd.Parameters.Add("@gender", SqlDbType.NVarChar, 10).Value =
+                            string.IsNullOrWhiteSpace(filterGender) ? (object)DBNull.Value : filterGender;
+
+                        using (var adapter = new SqlDataAdapter(cmd))
+                        {
+                            DataTable dt = new DataTable();
+                            adapter.Fill(dt);
+                            foreach (DataRow row in dt.Rows)
+                                list.Add(MapRow(row));
+                        }
+                    }
+                }
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error searching patients: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
             return list;
         }
@@ -74,18 +94,18 @@ namespace ClinicManagementSystem.DAL
         // ── Get By ID ─────────────────────────────────────────────────────────
         public Patient GetById(int patientId)
         {
-            string sql = @"SELECT PatientID, FullName, Gender, DateOfBirth, Phone,
-                                  Address, MedicalHistoryNotes, IsActive, CreatedAt
-                           FROM   Patients WHERE PatientID = @id;";
+            string sql = @"SELECT PatientId, FullName, Gender, DateOfBirth, Phone,
+                                  Address, MedicalHistory
+                           FROM   Patients WHERE PatientId = @id;";
             try
             {
                 DataTable dt = DatabaseHelper.GetDataTable(sql,
-                    cmd => cmd.Parameters.AddWithValue("@id", patientId));
+                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = patientId);
                 return dt.Rows.Count > 0 ? MapRow(dt.Rows[0]) : null;
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error fetching patient: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
@@ -93,27 +113,28 @@ namespace ClinicManagementSystem.DAL
         public int Insert(Patient patient)
         {
             string sql = @"INSERT INTO Patients
-                               (FullName, Gender, DateOfBirth, Phone, Address, MedicalHistoryNotes)
+                               (FullName, Gender, DateOfBirth, Phone, Address, MedicalHistory)
                            VALUES
                                (@name, @gender, @dob, @phone, @address, @notes);
-                           SELECT last_insert_rowid();";
+                           SELECT SCOPE_IDENTITY();";
             try
             {
                 object result = DatabaseHelper.ExecuteScalar(sql, cmd =>
                 {
-                    cmd.Parameters.AddWithValue("@name",    patient.FullName ?? "");
-                    cmd.Parameters.AddWithValue("@gender",  patient.Gender ?? "Other");
-                    cmd.Parameters.AddWithValue("@dob",     patient.DateOfBirth.ToString("yyyy-MM-dd"));
-                    cmd.Parameters.AddWithValue("@phone",   patient.Phone ?? "");
-                    cmd.Parameters.AddWithValue("@address", patient.Address ?? "");
-                    cmd.Parameters.AddWithValue("@notes",
-                        string.IsNullOrWhiteSpace(patient.MedicalHistoryNotes) ? (object)DBNull.Value : patient.MedicalHistoryNotes);
+                    cmd.Parameters.Add("@name",    SqlDbType.NVarChar, 100).Value = patient.FullName ?? "";
+                    cmd.Parameters.Add("@gender",  SqlDbType.NVarChar, 10).Value = patient.Gender ?? "Other";
+                    cmd.Parameters.Add("@dob",     SqlDbType.Date).Value = patient.DateOfBirth;
+                    cmd.Parameters.Add("@phone",   SqlDbType.NVarChar, 15).Value = patient.Phone ?? "";
+                    cmd.Parameters.Add("@address", SqlDbType.NVarChar, 200).Value = patient.Address ?? "";
+                    cmd.Parameters.Add("@notes",   SqlDbType.NVarChar, 500).Value =
+                        string.IsNullOrWhiteSpace(patient.MedicalHistoryNotes)
+                            ? (object)DBNull.Value : patient.MedicalHistoryNotes;
                 });
                 return Convert.ToInt32(result);
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error inserting patient: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
@@ -121,83 +142,84 @@ namespace ClinicManagementSystem.DAL
         public void Update(Patient patient)
         {
             string sql = @"UPDATE Patients SET
-                               FullName            = @name,
-                               Gender              = @gender,
-                               DateOfBirth         = @dob,
-                               Phone               = @phone,
-                               Address             = @address,
-                               MedicalHistoryNotes = @notes
-                           WHERE PatientID = @id;";
+                               FullName        = @name,
+                               Gender          = @gender,
+                               DateOfBirth     = @dob,
+                               Phone           = @phone,
+                               Address         = @address,
+                               MedicalHistory  = @notes
+                           WHERE PatientId = @id;";
             try
             {
                 DatabaseHelper.ExecuteNonQuery(sql, cmd =>
                 {
-                    cmd.Parameters.AddWithValue("@name",    patient.FullName ?? "");
-                    cmd.Parameters.AddWithValue("@gender",  patient.Gender ?? "Other");
-                    cmd.Parameters.AddWithValue("@dob",     patient.DateOfBirth.ToString("yyyy-MM-dd"));
-                    cmd.Parameters.AddWithValue("@phone",   patient.Phone ?? "");
-                    cmd.Parameters.AddWithValue("@address", patient.Address ?? "");
-                    cmd.Parameters.AddWithValue("@notes",
-                        string.IsNullOrWhiteSpace(patient.MedicalHistoryNotes) ? (object)DBNull.Value : patient.MedicalHistoryNotes);
-                    cmd.Parameters.AddWithValue("@id",      patient.PatientID);
+                    cmd.Parameters.Add("@name",    SqlDbType.NVarChar, 100).Value = patient.FullName ?? "";
+                    cmd.Parameters.Add("@gender",  SqlDbType.NVarChar, 10).Value = patient.Gender ?? "Other";
+                    cmd.Parameters.Add("@dob",     SqlDbType.Date).Value = patient.DateOfBirth;
+                    cmd.Parameters.Add("@phone",   SqlDbType.NVarChar, 15).Value = patient.Phone ?? "";
+                    cmd.Parameters.Add("@address", SqlDbType.NVarChar, 200).Value = patient.Address ?? "";
+                    cmd.Parameters.Add("@notes",   SqlDbType.NVarChar, 500).Value =
+                        string.IsNullOrWhiteSpace(patient.MedicalHistoryNotes)
+                            ? (object)DBNull.Value : patient.MedicalHistoryNotes;
+                    cmd.Parameters.Add("@id",      SqlDbType.Int).Value = patient.PatientID;
                 });
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error updating patient: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
-        // ── Soft Delete ───────────────────────────────────────────────────────
+        // ── Delete (hard delete; FK protection via SqlException 547) ──────────
         public void Delete(int patientId)
         {
-            string sql = "UPDATE Patients SET IsActive = 0 WHERE PatientID = @id;";
+            string sql = "DELETE FROM Patients WHERE PatientId = @id;";
             try
             {
                 DatabaseHelper.ExecuteNonQuery(sql,
-                    cmd => cmd.Parameters.AddWithValue("@id", patientId));
+                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = patientId);
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error deleting patient: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
-        // ── Duplicate Phone Check ─────────────────────────────────────────────
+        // ── Duplicate Phone Check (ExecuteScalar – Connected) ─────────────────
         public bool PhoneExists(string phone, int excludeId = 0)
         {
             object result = DatabaseHelper.ExecuteScalar(
-                "SELECT COUNT(1) FROM Patients WHERE Phone=@phone AND PatientID<>@id AND IsActive=1;",
+                "SELECT COUNT(1) FROM Patients WHERE Phone=@phone AND PatientId<>@id;",
                 cmd =>
                 {
-                    cmd.Parameters.AddWithValue("@phone", phone ?? "");
-                    cmd.Parameters.AddWithValue("@id",    excludeId);
+                    cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone ?? "";
+                    cmd.Parameters.Add("@id",    SqlDbType.Int).Value = excludeId;
                 });
             return Convert.ToInt32(result) > 0;
         }
 
-        // ── Get Count ─────────────────────────────────────────────────────────
+        // ── Get Count (ExecuteScalar – Connected) ─────────────────────────────
         public int GetCount()
         {
             object result = DatabaseHelper.ExecuteScalar(
-                "SELECT COUNT(1) FROM Patients WHERE IsActive=1;");
+                "SELECT COUNT(1) FROM Patients;");
             return Convert.ToInt32(result);
         }
 
         // ── Row Mapper ────────────────────────────────────────────────────────
         private Patient MapRow(DataRow row) => new Patient
         {
-            PatientID           = Convert.ToInt32(row["PatientID"]),
+            PatientID           = Convert.ToInt32(row["PatientId"]),
             FullName            = row["FullName"].ToString(),
             Gender              = row["Gender"].ToString(),
             DateOfBirth         = Convert.ToDateTime(row["DateOfBirth"]),
             Phone               = row["Phone"].ToString(),
             Address             = row["Address"].ToString(),
-            MedicalHistoryNotes = row["MedicalHistoryNotes"] == DBNull.Value
+            MedicalHistoryNotes = row["MedicalHistory"] == DBNull.Value
                                     ? null
-                                    : row["MedicalHistoryNotes"].ToString(),
-            IsActive            = Convert.ToInt32(row["IsActive"]) == 1,
-            CreatedAt           = Convert.ToDateTime(row["CreatedAt"])
+                                    : row["MedicalHistory"].ToString(),
+            IsActive            = true,
+            CreatedAt           = DateTime.Now
         };
     }
 }

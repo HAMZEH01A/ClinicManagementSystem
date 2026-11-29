@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
@@ -10,7 +11,9 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
+using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
@@ -26,6 +29,7 @@ namespace ClinicManagementSystem.Forms
         };
 
         private readonly AppointmentDAL _dal = new AppointmentDAL();
+        private BindingSource _reportBindingSource;
         private ClinicReport _report;
         private DateTime _reportFrom, _reportTo;
         private bool _loading = false;
@@ -37,21 +41,36 @@ namespace ClinicManagementSystem.Forms
                          ?.SetValue(pnlChartCanvas, true);
         }
 
-        /// <summary>Redraw the chart to fit the new panel bounds whenever the window is resized/maximized.</summary>
         private void pnlChartCanvas_Resize(object sender, EventArgs e) => pnlChartCanvas.Invalidate();
 
-        private async void FrmReports_Load(object sender, EventArgs e)
+        private void FrmReports_Load(object sender, EventArgs e)
         {
             if (DesignMode) return;
 
+            ConfigureGridColumns();
+
             cmbReportType.SelectedIndex = 0;
+            foreach (DateTimePicker dtp in new[] { dtpFrom, dtpTo })
+            {
+                dtp.MinDate = new DateTime(2000, 1, 1);
+                dtp.MaxDate = new DateTime(2035, 12, 31);
+            }
             dtpFrom.Value = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
-            dtpTo.Value = DateTime.Today.AddDays(7);   // include this week's upcoming bookings
-            await LoadReportsAsync();
+            dtpTo.Value = DateTime.Today.AddDays(7);
+            LoadReports();
         }
 
-        // ── Data ──────────────────────────────────────────────────────────────
-        private async Task LoadReportsAsync()
+        private void ConfigureGridColumns()
+        {
+            dgvReportBreakdown.AutoGenerateColumns = false;
+            colBrkName.DataPropertyName = "Name";
+            colBrkAppts.DataPropertyName = "Appointments";
+            colBrkCompleted.DataPropertyName = "Completed";
+            colBrkRevenue.DataPropertyName = "Revenue";
+        }
+
+        // ── Data Access: Connected (ExecuteScalar) & Disconnected (SqlDataAdapter + DataTable + BindingSource) ──
+        private void LoadReports()
         {
             if (_loading) return;
 
@@ -68,33 +87,113 @@ namespace ClinicManagementSystem.Forms
             btnGenerateReport.Enabled = false;
             btnExport.Enabled = false;
             UseWaitCursor = true;
+
             try
             {
-                ClinicReport report = await _dal.GetReportAsync(from, to);
-                if (IsDisposed) return;
-
-                _report = report;
                 _reportFrom = from;
                 _reportTo = to;
-                BindKpis(report.Summary);
-                BindTable(report.Doctors);
+                _report = new ClinicReport();
+
+                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
+                {
+                    conn.Open();
+
+                    // 1. Connected Access: ExecuteScalar for single-value KPI counts & revenue sums
+                    string kpiApptSql = "SELECT COUNT(1) FROM Appointments WHERE AppointmentDate BETWEEN @from AND @to;";
+                    using (var cmdAppt = new SqlCommand(kpiApptSql, conn))
+                    {
+                        cmdAppt.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmdAppt.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                        _report.Summary.TotalAppointments = Convert.ToInt32(cmdAppt.ExecuteScalar());
+                    }
+
+                    string kpiCompSql = "SELECT COUNT(1) FROM Appointments WHERE Status = 'Completed' AND AppointmentDate BETWEEN @from AND @to;";
+                    using (var cmdComp = new SqlCommand(kpiCompSql, conn))
+                    {
+                        cmdComp.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmdComp.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                        _report.Summary.Completed = Convert.ToInt32(cmdComp.ExecuteScalar());
+                    }
+
+                    string kpiCancSql = "SELECT COUNT(1) FROM Appointments WHERE Status = 'Cancelled' AND AppointmentDate BETWEEN @from AND @to;";
+                    using (var cmdCanc = new SqlCommand(kpiCancSql, conn))
+                    {
+                        cmdCanc.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmdCanc.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                        _report.Summary.Cancelled = Convert.ToInt32(cmdCanc.ExecuteScalar());
+                    }
+
+                    string kpiRevSql = @"
+                        SELECT ISNULL(SUM(d.ConsultationFee), 0)
+                        FROM   Appointments a
+                        JOIN   Doctors d ON d.DoctorId = a.DoctorId
+                        WHERE  a.Status = 'Completed' AND a.AppointmentDate BETWEEN @from AND @to;";
+                    using (var cmdRev = new SqlCommand(kpiRevSql, conn))
+                    {
+                        cmdRev.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmdRev.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                        _report.Summary.RevenueEgp = Convert.ToDecimal(cmdRev.ExecuteScalar());
+                    }
+
+                    // 2. Disconnected Access: SqlDataAdapter + DataTable + BindingSource for tabular records
+                    string query = @"
+                        SELECT d.DoctorId, d.FullName AS DoctorName, d.Specialty,
+                               COUNT(a.AppointmentId)                                         AS Total,
+                               SUM(CASE WHEN a.Status = 'Completed' THEN 1 ELSE 0 END)        AS Completed,
+                               SUM(CASE WHEN a.Status = 'Cancelled' THEN 1 ELSE 0 END)        AS Cancelled,
+                               SUM(CASE WHEN a.Status = 'Completed' THEN d.ConsultationFee ELSE 0 END) AS Revenue
+                        FROM   Appointments a
+                        JOIN   Doctors d ON d.DoctorId = a.DoctorId
+                        WHERE  a.AppointmentDate BETWEEN @from AND @to
+                        GROUP  BY d.DoctorId, d.FullName, d.Specialty
+                        ORDER  BY Total DESC, d.FullName;";
+
+                    using (var cmd = new SqlCommand(query, conn))
+                    {
+                        cmd.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmd.Parameters.Add("@to", SqlDbType.Date).Value = to;
+
+                        using (var adapter = new SqlDataAdapter(cmd))
+                        {
+                            DataTable rawDt = new DataTable();
+                            adapter.Fill(rawDt);
+
+                            _report.Doctors.Clear();
+                            foreach (DataRow row in rawDt.Rows)
+                            {
+                                _report.Doctors.Add(new DoctorReportRow
+                                {
+                                    DoctorName   = row["DoctorName"].ToString(),
+                                    Specialty    = row["Specialty"].ToString(),
+                                    Appointments = Convert.ToInt32(row["Total"]),
+                                    Completed    = Convert.ToInt32(row["Completed"]),
+                                    Cancelled    = Convert.ToInt32(row["Cancelled"]),
+                                    RevenueEgp   = Convert.ToDecimal(row["Revenue"])
+                                });
+                            }
+                        }
+                    }
+                }
+
+                BindKpis(_report.Summary);
+                BindTableWithBindingSource(_report.Doctors);
                 pnlChartCanvas.Invalidate();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Generating Report");
             }
             catch (Exception ex)
             {
-                if (IsDisposed) return;
                 MessageBox.Show("Could not generate report:\n" + ex.Message, "Database Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
                 _loading = false;
-                if (!IsDisposed)
-                {
-                    btnGenerateReport.Enabled = true;
-                    btnExport.Enabled = _report != null;
-                    UseWaitCursor = false;
-                }
+                btnGenerateReport.Enabled = true;
+                btnExport.Enabled = _report != null;
+                UseWaitCursor = false;
             }
         }
 
@@ -108,32 +207,52 @@ namespace ClinicManagementSystem.Forms
             lblKpiSpecValue.Text = top.Value > 0 ? top.Key : "—";
         }
 
-        /// <summary>One bold row per specialty (totals), followed by its doctors indented underneath.</summary>
-        private void BindTable(List<DoctorReportRow> rows)
+        // ── Disconnected Access: DataTable + BindingSource for Breakdown Grid ─
+        private void BindTableWithBindingSource(List<DoctorReportRow> rows)
         {
-            dgvReportBreakdown.Rows.Clear();
+            DataTable displayTable = new DataTable();
+            displayTable.Columns.Add("Name", typeof(string));
+            displayTable.Columns.Add("Appointments", typeof(string));
+            displayTable.Columns.Add("Completed", typeof(string));
+            displayTable.Columns.Add("Revenue", typeof(string));
+            displayTable.Columns.Add("IsHeader", typeof(bool));
+
             var groups = rows.GroupBy(r => r.Specialty)
                              .OrderByDescending(g => g.Sum(r => r.Appointments));
 
             foreach (var g in groups)
             {
-                int idx = dgvReportBreakdown.Rows.Add(
+                displayTable.Rows.Add(
                     g.Key,
                     g.Sum(r => r.Appointments).ToString("N0"),
                     g.Sum(r => r.Completed).ToString("N0"),
-                    g.Sum(r => r.RevenueEgp).ToString("N0"));
-                DataGridViewRow header = dgvReportBreakdown.Rows[idx];
-                header.DefaultCellStyle.Font = new Font(dgvReportBreakdown.Font, FontStyle.Bold);
-                header.DefaultCellStyle.BackColor = Color.FromArgb(226, 240, 238);
-                header.DefaultCellStyle.ForeColor = Slate;
+                    g.Sum(r => r.RevenueEgp).ToString("N0"),
+                    true);
 
                 foreach (DoctorReportRow r in g.OrderByDescending(r => r.Appointments))
                 {
-                    dgvReportBreakdown.Rows.Add(
+                    displayTable.Rows.Add(
                         "      " + r.DoctorName,
                         r.Appointments.ToString("N0"),
                         r.Completed.ToString("N0"),
-                        r.RevenueEgp.ToString("N0"));
+                        r.RevenueEgp.ToString("N0"),
+                        false);
+                }
+            }
+
+            _reportBindingSource = new BindingSource();
+            _reportBindingSource.DataSource = displayTable;
+            dgvReportBreakdown.DataSource = _reportBindingSource;
+
+            // Apply header styling to specialty summary rows
+            for (int i = 0; i < displayTable.Rows.Count; i++)
+            {
+                if ((bool)displayTable.Rows[i]["IsHeader"])
+                {
+                    DataGridViewRow row = dgvReportBreakdown.Rows[i];
+                    row.DefaultCellStyle.Font = new Font(dgvReportBreakdown.Font, FontStyle.Bold);
+                    row.DefaultCellStyle.BackColor = Color.FromArgb(226, 240, 238);
+                    row.DefaultCellStyle.ForeColor = Slate;
                 }
             }
         }
@@ -148,7 +267,6 @@ namespace ClinicManagementSystem.Forms
         private static string ShortDoctor(string name) =>
             name != null && name.StartsWith("Dr. ") ? name.Substring(4) : name ?? "";
 
-        /// <summary>Chart series for the selected report type.</summary>
         private (string title, string yAxis, string xAxis, bool money, List<KeyValuePair<string, double>> data) ChartSeries()
         {
             var doctors = _report?.Doctors ?? new List<DoctorReportRow>();
@@ -200,8 +318,6 @@ namespace ClinicManagementSystem.Forms
                     g.DrawString(range, subFont, grayBrush, 12, 26);
                 }
 
-                // Plot area sized from the panel itself: 45px reserved at the top for the title/subtitle,
-                // 55px at the bottom for the X-axis line, category labels and axis title, so nothing clips.
                 const int topMargin = 45, bottomMargin = 55, leftMargin = 78, rightMargin = 20;
                 int chartPlotHeight = bounds.Height - topMargin - bottomMargin;
                 var plot = new Rectangle(leftMargin, topMargin, bounds.Width - leftMargin - rightMargin, chartPlotHeight);
@@ -217,7 +333,6 @@ namespace ClinicManagementSystem.Forms
 
                 double maxVal = series.data.Max(d => d.Value);
                 double step = NiceStep(maxVal / 5);
-                // Axis top rounded up from maxValue (+10% headroom so the tallest bar's value label stays inside the plot)
                 double axisMax = Math.Ceiling(maxVal * 1.1 / step) * step;
 
                 // Grid lines + Y tick labels
@@ -249,7 +364,7 @@ namespace ClinicManagementSystem.Forms
                     for (int i = 0; i < n; i++)
                     {
                         double value = series.data[i].Value;
-                        float barH = (float)(value / axisMax * chartPlotHeight);   // proportional to the panel height
+                        float barH = (float)(value / axisMax * chartPlotHeight);
                         float barX = plot.Left + i * slot + (slot - barW) / 2;
                         float barY = plot.Bottom - barH;
                         Color c = BarColors[i % BarColors.Length];
@@ -265,11 +380,9 @@ namespace ClinicManagementSystem.Forms
                                 g.DrawRectangle(edge, barX, barY, barW, barH);
                         }
 
-                        // Exact value above the bar
                         g.DrawString(FormatValue(value, series.money, compact: false), valFont, darkBrush,
                             new RectangleF(barX - 20, barY - 20, barW + 40, 18), centerBottom);
 
-                        // Category label under the axis (wraps to two lines)
                         g.DrawString(series.data[i].Key, lblFont, darkBrush,
                             new RectangleF(plot.Left + i * slot + 2, plot.Bottom + 4, slot - 4, 30), centerTop);
                     }
@@ -282,7 +395,7 @@ namespace ClinicManagementSystem.Forms
                     g.DrawLine(axisPen, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
                 }
 
-                // Axis titles (Y rotated 90°)
+                // Axis titles
                 using (var axFont = new Font("Segoe UI", 8F, FontStyle.Bold))
                 using (var axBrush = new SolidBrush(Color.FromArgb(100, 116, 139)))
                 using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
@@ -304,7 +417,6 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        /// <summary>Rounds a raw step up to 1, 2, 2.5 or 5 × 10^n for readable gridlines.</summary>
         private static double NiceStep(double raw)
         {
             if (raw <= 0) return 1;
@@ -321,12 +433,10 @@ namespace ClinicManagementSystem.Forms
             return v.ToString("N0") + (compact ? "" : " EGP");
         }
 
-        // ── Buttons ───────────────────────────────────────────────────────────
         private void cmbReportType_SelectedIndexChanged(object sender, EventArgs e) => pnlChartCanvas.Invalidate();
 
-        private async void btnGenerateReport_Click(object sender, EventArgs e) => await LoadReportsAsync();
+        private void btnGenerateReport_Click(object sender, EventArgs e) => LoadReports();
 
-        /// <summary>Exports the current report to a UTF-8 CSV file (opens in Excel).</summary>
         private async void btnExport_Click(object sender, EventArgs e)
         {
             if (_report == null)
@@ -353,7 +463,7 @@ namespace ClinicManagementSystem.Forms
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    MessageBox.Show("Could not write the file (is it open in Excel?):\n" + ex.Message,
+                    MessageBox.Show("Could not write the file:\n" + ex.Message,
                         "Export Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
@@ -377,6 +487,25 @@ namespace ClinicManagementSystem.Forms
                 sb.AppendLine(string.Join(",", Csv(d.DoctorName), Csv(d.Specialty), d.Appointments,
                     d.Completed, d.Cancelled, d.RevenueEgp.ToString("0.00", inv)));
             return sb.ToString();
+        }
+
+        // ── Explicit SqlException Handler ─────────────────────────────────────
+        private void HandleSqlException(SqlException ex, string operation)
+        {
+            switch (ex.Number)
+            {
+                case 2:
+                case -1:
+                case 53:
+                case 4060:
+                    MessageBox.Show("Unable to connect to SQL Server LocalDB. Please ensure LocalDB is running.",
+                        "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    break;
+                default:
+                    MessageBox.Show($"{operation} failed: " + ex.Message,
+                        "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    break;
+            }
         }
     }
 }

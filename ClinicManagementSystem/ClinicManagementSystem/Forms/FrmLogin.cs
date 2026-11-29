@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
-using Microsoft.Data.Sqlite;
+using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
@@ -34,12 +34,20 @@ namespace ClinicManagementSystem.Forms
 
             try
             {
-                DatabaseHelper.InitializeDatabase();
-                lblStatus.Text = string.Empty;
+                bool initialized = DatabaseHelper.InitializeDatabase();
+                if (initialized)
+                {
+                    lblStatus.Text = string.Empty;
+                }
+                else
+                {
+                    lblStatus.Text = "SQL Server not active. Please ensure SQL Server is running.";
+                    lblStatus.ForeColor = Color.DarkOrange;
+                }
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Database initialization error: " + ex.Message;
+                lblStatus.Text = "Database notice: " + ex.Message;
                 lblStatus.ForeColor = Color.DarkOrange;
             }
 
@@ -54,6 +62,7 @@ namespace ClinicManagementSystem.Forms
             string username = txtUsername.Text.Trim();
             string password = txtPassword.Text;
 
+            // Pre-Database Input Validation
             if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
             {
                 lblStatus.Text = "Please enter both username and password.";
@@ -81,9 +90,16 @@ namespace ClinicManagementSystem.Forms
                     txtPassword.Focus();
                 }
             }
+            catch (SqlException ex)
+            {
+                string friendly = DatabaseHelper.TranslateSqlException(ex);
+                lblStatus.Text = friendly;
+                MessageBox.Show(friendly, "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
             catch (Exception ex)
             {
                 lblStatus.Text = "Login error: " + ex.Message;
+                MessageBox.Show("Login error:\n" + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
@@ -92,38 +108,39 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
+        /// <summary>
+        /// Connected Access: Uses SqlCommand.ExecuteReader() with SqlParameters to verify user credentials.
+        /// </summary>
         private User AuthenticateUser(string username, string password)
         {
             string hash = DatabaseHelper.HashPassword(password);
 
-            string sql = @"SELECT UserID, Username, Role
-                            FROM   Users
-                            WHERE  LOWER(Username) = LOWER(@user)
-                              AND  PasswordHash = @hash
-                              AND  IsActive = 1
-                            LIMIT 1;";
-            try
-            {
-                DataTable dt = DatabaseHelper.GetDataTable(sql, cmd =>
-                {
-                    cmd.Parameters.AddWithValue("@user", username);
-                    cmd.Parameters.AddWithValue("@hash", hash);
-                });
+            string sql = @"SELECT TOP 1 UserId, Username, Role
+                           FROM   Users
+                           WHERE  LOWER(Username) = LOWER(@user)
+                             AND  PasswordHash = @hash;";
 
-                if (dt.Rows.Count > 0)
-                {
-                    DataRow row = dt.Rows[0];
-                    return new User(
-                        Convert.ToInt32(row["UserID"]),
-                        row["Username"].ToString(),
-                        row["Role"].ToString());
-                }
-                return null;
-            }
-            catch (Exception ex)
+            using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
             {
-                throw new Exception("Authentication failed: " + ex.Message, ex);
+                conn.Open();
+                using (var cmd = new SqlCommand(sql, conn))
+                {
+                    cmd.Parameters.Add("@user", SqlDbType.NVarChar, 50).Value = username;
+                    cmd.Parameters.Add("@hash", SqlDbType.NVarChar, 100).Value = hash;
+
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        if (reader.Read())
+                        {
+                            return new User(
+                                reader.GetInt32(reader.GetOrdinal("UserId")),
+                                reader.GetString(reader.GetOrdinal("Username")),
+                                reader.GetString(reader.GetOrdinal("Role")));
+                        }
+                    }
+                }
             }
+            return null;
         }
 
         private void txtPassword_KeyDown(object sender, KeyEventArgs e)
@@ -146,7 +163,6 @@ namespace ClinicManagementSystem.Forms
 
         private void lblTitle_Click(object sender, EventArgs e)
         {
-
         }
     }
 }

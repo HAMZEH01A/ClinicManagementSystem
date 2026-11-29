@@ -1,18 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Drawing;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using ClinicManagementSystem.DAL;
+using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
     public partial class FrmDoctors : Form
     {
-        private readonly DoctorDAL _dal = new DoctorDAL();
-        private List<Doctor> _doctors = new List<Doctor>();
+        private BindingSource _bindingSource;
+        private DataTable _doctorsTable;
         private int _editingDoctorId = 0;
         private bool _isEditing = false;
 
@@ -21,21 +23,75 @@ namespace ClinicManagementSystem.Forms
             InitializeComponent();
         }
 
-        private async void FrmDoctors_Load(object sender, EventArgs e)
+        private void FrmDoctors_Load(object sender, EventArgs e)
         {
             if (DesignMode) return;
 
-            await LoadSpecialtiesAsync();
-            await LoadDoctorsAsync();
+            ConfigureGridColumns();
+            LoadSpecialtiesLookup();
+            LoadDoctors();
         }
 
-        private async Task LoadDoctorsAsync()
+        private void ConfigureGridColumns()
+        {
+            dgvDoctors.AutoGenerateColumns = false;
+            colID.DataPropertyName = "DoctorId";
+            colName.DataPropertyName = "FullName";
+            colSpecialty.DataPropertyName = "Specialty";
+            colPhone.DataPropertyName = "Phone";
+            colEmail.DataPropertyName = "Email";
+            colDays.DataPropertyName = "WorkingDays";
+            colFee.DataPropertyName = "FeeDisplay";
+        }
+
+        // ── Disconnected Data Access (SqlDataAdapter + DataTable + BindingSource) ──
+        private void LoadDoctors()
         {
             SetLoading(true, "Loading doctors...");
+
+            string keyword = txtSearch.Text.Trim();
+            string specialty = cmbFilterSpecialty.SelectedIndex > 0
+                ? cmbFilterSpecialty.SelectedItem.ToString()
+                : null;
+
+            string query = @"
+                SELECT DoctorId, FullName, Specialty, Phone,
+                       ISNULL(Email, '') AS Email,
+                       ISNULL(WorkingDays, '') AS WorkingDays,
+                       ConsultationFee,
+                       CAST(CAST(ConsultationFee AS DECIMAL(10,2)) AS VARCHAR(20)) + ' EGP' AS FeeDisplay
+                FROM   Doctors
+                WHERE  (@keyword IS NULL OR FullName LIKE @keyword
+                                         OR Specialty LIKE @keyword
+                                         OR Phone LIKE @keyword)
+                  AND  (@specialty IS NULL OR Specialty = @specialty)
+                ORDER  BY FullName ASC;";
+
             try
             {
-                _doctors = await _dal.GetAllAsync();
-                BindGrid(_doctors);
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                using var cmd = new SqlCommand(query, conn);
+
+                cmd.Parameters.Add("@keyword", SqlDbType.NVarChar, 200).Value =
+                    string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%";
+                cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value =
+                    string.IsNullOrWhiteSpace(specialty) ? (object)DBNull.Value : specialty;
+
+                using var adapter = new SqlDataAdapter(cmd);
+                _doctorsTable = new DataTable();
+                adapter.Fill(_doctorsTable);
+
+                _bindingSource = new BindingSource();
+                _bindingSource.DataSource = _doctorsTable;
+                dgvDoctors.DataSource = _bindingSource;
+
+                lblCount.Text = $"Total Doctors: {_doctorsTable.Rows.Count}";
+                dgvDoctors.ClearSelection();
+                ResetForm();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Loading Doctors");
             }
             catch (Exception ex)
             {
@@ -48,18 +104,17 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private async Task LoadSpecialtiesAsync()
+        private void LoadSpecialtiesLookup()
         {
             try
             {
-                var specs = await Task.Run(() => _dal.GetSpecialties());
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                conn.Open();
+                using var cmd = new SqlCommand("SELECT DISTINCT Specialty FROM Doctors ORDER BY Specialty;", conn);
+                using var reader = cmd.ExecuteReader();
+
                 cmbFilterSpecialty.Items.Clear();
                 cmbFilterSpecialty.Items.Add("All Specialties");
-                foreach (var s in specs)
-                {
-                    cmbFilterSpecialty.Items.Add(s);
-                }
-                cmbFilterSpecialty.SelectedIndex = 0;
 
                 cmbSpecialty.Items.Clear();
                 string[] defaults = {
@@ -68,15 +123,16 @@ namespace ClinicManagementSystem.Forms
                     "Oncology", "Ophthalmology", "Orthopedics", "Pediatrics",
                     "Psychiatry", "Pulmonology", "Radiology", "Urology"
                 };
-                foreach (var d in defaults)
+                foreach (var d in defaults) cmbSpecialty.Items.Add(d);
+
+                while (reader.Read())
                 {
-                    cmbSpecialty.Items.Add(d);
+                    string spec = reader.GetString(0);
+                    cmbFilterSpecialty.Items.Add(spec);
+                    if (cmbSpecialty.FindStringExact(spec) < 0)
+                        cmbSpecialty.Items.Add(spec);
                 }
-                foreach (var s in specs)
-                {
-                    if (cmbSpecialty.FindStringExact(s) < 0)
-                        cmbSpecialty.Items.Add(s);
-                }
+                cmbFilterSpecialty.SelectedIndex = 0;
             }
             catch (Exception ex)
             {
@@ -84,99 +140,57 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private void BindGrid(List<Doctor> list)
+        private void txtSearch_TextChanged(object sender, EventArgs e)
         {
-            dgvDoctors.Rows.Clear();
-            foreach (var d in list)
-            {
-                dgvDoctors.Rows.Add(
-                    d.DoctorID,
-                    d.FullName,
-                    d.Specialty,
-                    d.Phone,
-                    d.Email,
-                    d.WorkingDays,
-                    d.ConsultationFee.ToString("N0") + " EGP"
-                );
-            }
-            lblCount.Text = $"Total Doctors: {list.Count}";
+            LoadDoctors();
         }
 
-        private async void txtSearch_TextChanged(object sender, EventArgs e)
+        private void cmbFilterSpecialty_SelectedIndexChanged(object sender, EventArgs e)
         {
-            await TriggerSearchAsync();
+            if (DesignMode) return;
+            LoadDoctors();
         }
 
-        private async void cmbFilterSpecialty_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            await TriggerSearchAsync();
-        }
-
-        private async Task TriggerSearchAsync()
-        {
-            string keyword = txtSearch.Text.Trim();
-            string specialty = cmbFilterSpecialty.SelectedIndex > 0
-                ? cmbFilterSpecialty.SelectedItem.ToString()
-                : null;
-
-            SetLoading(true, "Searching...");
-            try
-            {
-                _doctors = await _dal.SearchAsync(keyword, specialty);
-                BindGrid(_doctors);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Search failed:\n" + ex.Message, "Search Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            finally
-            {
-                SetLoading(false);
-            }
-        }
-
-        private async void btnClearSearch_Click(object sender, EventArgs e)
+        private void btnClearSearch_Click(object sender, EventArgs e)
         {
             txtSearch.Clear();
             if (cmbFilterSpecialty.Items.Count > 0)
                 cmbFilterSpecialty.SelectedIndex = 0;
-            await LoadDoctorsAsync();
+            LoadDoctors();
         }
 
+        // ── Synchronize selection via BindingSource.Current (DataRowView) ─────
         private void dgvDoctors_SelectionChanged(object sender, EventArgs e)
         {
-            if (dgvDoctors.CurrentRow == null || dgvDoctors.CurrentRow.Index < 0)
+            if (_bindingSource == null || _bindingSource.Current == null)
                 return;
 
-            DataGridViewRow row = dgvDoctors.CurrentRow;
-            if (row.Cells["colID"].Value == null) return;
-
-            _editingDoctorId = Convert.ToInt32(row.Cells["colID"].Value);
-            txtName.Text = row.Cells["colName"].Value?.ToString() ?? "";
-
-            string spec = row.Cells["colSpecialty"].Value?.ToString() ?? "";
-            int specIdx = cmbSpecialty.FindStringExact(spec);
-            if (specIdx >= 0) cmbSpecialty.SelectedIndex = specIdx;
-            else
+            if (_bindingSource.Current is DataRowView drv)
             {
-                cmbSpecialty.Items.Add(spec);
-                cmbSpecialty.SelectedItem = spec;
+                _editingDoctorId = Convert.ToInt32(drv["DoctorId"]);
+                txtName.Text = drv["FullName"]?.ToString() ?? "";
+
+                string spec = drv["Specialty"]?.ToString() ?? "";
+                int specIdx = cmbSpecialty.FindStringExact(spec);
+                if (specIdx >= 0) cmbSpecialty.SelectedIndex = specIdx;
+                else
+                {
+                    cmbSpecialty.Items.Add(spec);
+                    cmbSpecialty.SelectedItem = spec;
+                }
+
+                txtPhone.Text = drv["Phone"]?.ToString() ?? "";
+                txtEmail.Text = drv["Email"]?.ToString() ?? "";
+                txtWorkDays.Text = drv["WorkingDays"]?.ToString() ?? "";
+
+                txtFee.Text = drv["ConsultationFee"]?.ToString() ?? "0";
+
+                _isEditing = true;
+                lblFormTitle.Text = "Doctor Details";
+                btnSave.Text = "Update Doctor";
+                btnDelete.Enabled = true;
+                errorProvider.Clear();
             }
-
-            txtPhone.Text = row.Cells["colPhone"].Value?.ToString() ?? "";
-            txtEmail.Text = row.Cells["colEmail"].Value?.ToString() ?? "";
-            txtWorkDays.Text = row.Cells["colDays"].Value?.ToString() ?? "";
-
-            string feeRaw = row.Cells["colFee"].Value?.ToString() ?? "0";
-            feeRaw = feeRaw.Replace("EGP", "").Replace("SAR", "").Replace("$", "").Replace(",", "").Trim();
-            txtFee.Text = feeRaw;
-
-            _isEditing = true;
-            lblFormTitle.Text = "Doctor Details";
-            btnSave.Text = "Update Doctor";
-            btnDelete.Enabled = true;
-            errorProvider.Clear();
         }
 
         private void btnNew_Click(object sender, EventArgs e)
@@ -203,6 +217,7 @@ namespace ClinicManagementSystem.Forms
             txtName.Focus();
         }
 
+        // ── Pre-Database Input Validation ─────────────────────────────────────
         private bool ValidateForm()
         {
             bool isValid = true;
@@ -234,9 +249,9 @@ namespace ClinicManagementSystem.Forms
                 errorProvider.SetError(txtPhone, "Phone number is required.");
                 isValid = false;
             }
-            else if (!Regex.IsMatch(phone, @"^(01[0125][0-9]{8}|\+?201[0125][0-9]{8}|[0-9]{10,15})$"))
+            else if (!Regex.IsMatch(phone, @"^01[0125][0-9]{8}$"))
             {
-                errorProvider.SetError(txtPhone, "Please enter a valid Egyptian mobile number (e.g. 01001122334).");
+                errorProvider.SetError(txtPhone, "Please enter an 11-digit Egyptian mobile number (e.g. 01001122334).");
                 isValid = false;
             }
 
@@ -262,75 +277,89 @@ namespace ClinicManagementSystem.Forms
                 errorProvider.SetError(txtFee, "Consultation Fee in EGP is required.");
                 isValid = false;
             }
-            else if (!decimal.TryParse(txtFee.Text.Trim(), out decimal fee) || fee < 0)
+            else if (!decimal.TryParse(txtFee.Text.Trim(), out decimal fee) || fee <= 0)
             {
-                errorProvider.SetError(txtFee, "Consultation fee must be a valid positive amount in EGP.");
+                errorProvider.SetError(txtFee, "Consultation fee must be greater than 0 EGP.");
                 isValid = false;
             }
 
             return isValid;
         }
 
-        private async void btnSave_Click(object sender, EventArgs e)
+        // ── CRUD: INSERT / UPDATE (Re-fill immediately) ───────────────────────
+        private void btnSave_Click(object sender, EventArgs e)
         {
             if (!ValidateForm())
                 return;
 
-            string email = txtEmail.Text.Trim();
+            string name = txtName.Text.Trim();
             string specialty = cmbSpecialty.SelectedIndex >= 0
                 ? cmbSpecialty.SelectedItem.ToString()
                 : cmbSpecialty.Text.Trim();
-
-            try
-            {
-                bool exists = await Task.Run(() => _dal.EmailExists(email, _editingDoctorId));
-                if (exists)
-                {
-                    errorProvider.SetError(txtEmail, "A doctor with this email is already registered.");
-                    MessageBox.Show("A doctor with this email address already exists. Please choose a different email.",
-                        "Duplicate Email", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Email validation error:\n" + ex.Message, "Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-
-            Doctor doctor = new Doctor
-            {
-                DoctorID = _editingDoctorId,
-                FullName = txtName.Text.Trim(),
-                Specialty = specialty,
-                Phone = txtPhone.Text.Trim(),
-                Email = email,
-                WorkingDays = txtWorkDays.Text.Trim(),
-                ConsultationFee = decimal.Parse(txtFee.Text.Trim())
-            };
+            string phone = txtPhone.Text.Trim().Replace(" ", "").Replace("-", "");
+            string email = txtEmail.Text.Trim();
+            string workDays = txtWorkDays.Text.Trim();
+            decimal fee = decimal.Parse(txtFee.Text.Trim());
 
             btnSave.Enabled = false;
             SetLoading(true, _isEditing ? "Updating doctor..." : "Saving doctor...");
 
             try
             {
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                conn.Open();
+
                 if (_isEditing)
                 {
-                    await Task.Run(() => _dal.Update(doctor));
+                    string updateSql = @"
+                        UPDATE Doctors SET
+                            FullName        = @name,
+                            Specialty       = @specialty,
+                            Phone           = @phone,
+                            Email           = @email,
+                            WorkingDays     = @days,
+                            ConsultationFee = @fee
+                        WHERE DoctorId = @id;";
+
+                    using var cmd = new SqlCommand(updateSql, conn);
+                    cmd.Parameters.Add("@name", SqlDbType.NVarChar, 100).Value = name;
+                    cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value = specialty;
+                    cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone;
+                    cmd.Parameters.Add("@email", SqlDbType.NVarChar, 100).Value = email;
+                    cmd.Parameters.Add("@days", SqlDbType.NVarChar, 100).Value = workDays;
+                    cmd.Parameters.Add("@fee", SqlDbType.Decimal).Value = fee;
+                    cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingDoctorId;
+                    cmd.ExecuteNonQuery();
+
                     MessageBox.Show("Doctor record updated successfully!", "Success",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 else
                 {
-                    await Task.Run(() => _dal.Insert(doctor));
+                    string insertSql = @"
+                        INSERT INTO Doctors (FullName, Specialty, Phone, Email, WorkingDays, ConsultationFee)
+                        VALUES (@name, @specialty, @phone, @email, @days, @fee);";
+
+                    using var cmd = new SqlCommand(insertSql, conn);
+                    cmd.Parameters.Add("@name", SqlDbType.NVarChar, 100).Value = name;
+                    cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value = specialty;
+                    cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone;
+                    cmd.Parameters.Add("@email", SqlDbType.NVarChar, 100).Value = email;
+                    cmd.Parameters.Add("@days", SqlDbType.NVarChar, 100).Value = workDays;
+                    cmd.Parameters.Add("@fee", SqlDbType.Decimal).Value = fee;
+                    cmd.ExecuteNonQuery();
+
                     MessageBox.Show("Doctor registered successfully!", "Success",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
 
-                await LoadDoctorsAsync();
-                await LoadSpecialtiesAsync();
-                ResetForm();
+                // Re-fill and rebind DataTable / BindingSource immediately
+                LoadDoctors();
+                LoadSpecialtiesLookup();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Saving Doctor");
             }
             catch (Exception ex)
             {
@@ -344,12 +373,13 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private async void btnDelete_Click(object sender, EventArgs e)
+        // ── CRUD: DELETE (Re-fill immediately) ─────────────────────────────────
+        private void btnDelete_Click(object sender, EventArgs e)
         {
             if (_editingDoctorId == 0) return;
 
             DialogResult confirm = MessageBox.Show(
-                $"Are you sure you want to remove '{txtName.Text}' from active doctors?",
+                $"Are you sure you want to remove '{txtName.Text}' from doctors?",
                 "Confirm Delete",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
@@ -361,11 +391,23 @@ namespace ClinicManagementSystem.Forms
 
             try
             {
-                await Task.Run(() => _dal.Delete(_editingDoctorId));
+                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                conn.Open();
+
+                string deleteSql = "DELETE FROM Doctors WHERE DoctorId = @id;";
+                using var cmd = new SqlCommand(deleteSql, conn);
+                cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingDoctorId;
+                cmd.ExecuteNonQuery();
+
                 MessageBox.Show("Doctor deleted successfully.", "Deleted",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
-                await LoadDoctorsAsync();
-                ResetForm();
+
+                // Re-fill and rebind DataTable / BindingSource immediately
+                LoadDoctors();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Deleting Doctor");
             }
             catch (Exception ex)
             {
@@ -374,13 +416,42 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
+                btnDelete.Enabled = true;
                 SetLoading(false);
             }
         }
 
-        private async void btnRefresh_Click(object sender, EventArgs e)
+        private void btnRefresh_Click(object sender, EventArgs e)
         {
-            await LoadDoctorsAsync();
+            LoadDoctors();
+        }
+
+        // ── Explicit SqlException Handler ─────────────────────────────────────
+        private void HandleSqlException(SqlException ex, string operation)
+        {
+            switch (ex.Number)
+            {
+                case 2627:
+                case 2601:
+                    MessageBox.Show("Duplicate record detected. This entry already exists.",
+                        "Duplicate Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    break;
+                case 547:
+                    MessageBox.Show("Cannot delete this record because it is linked to existing appointments.",
+                        "Foreign Key Constraint", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    break;
+                case 2:
+                case -1:
+                case 53:
+                case 4060:
+                    MessageBox.Show("Unable to connect to SQL Server LocalDB. Please ensure LocalDB is running.",
+                        "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    break;
+                default:
+                    MessageBox.Show($"{operation} failed: " + ex.Message,
+                        "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    break;
+            }
         }
 
         private void SetLoading(bool isLoading, string status = "")

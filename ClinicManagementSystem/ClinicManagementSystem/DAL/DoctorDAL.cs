@@ -4,66 +4,86 @@ using System.Data;
 using System.Threading.Tasks;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
-using Microsoft.Data.Sqlite;
+using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.DAL
 {
     /// <summary>
-    /// Data Access Layer for Doctors, powered by portable local SQLite.
+    /// Data Access Layer for Doctors, powered by SQL Server LocalDB.
+    /// Uses SqlDataAdapter + DataTable (disconnected) for reads
+    /// and parameterized SqlCommand for writes.
+    /// Includes explicit SqlException handling.
     /// </summary>
     public class DoctorDAL
     {
-        // ── Get All ───────────────────────────────────────────────────────────
+        // ── Get All (SqlDataAdapter – Disconnected) ───────────────────────────
         public List<Doctor> GetAll()
         {
             var list = new List<Doctor>();
-            string sql = @"SELECT DoctorID, FullName, Specialty, Phone, Email,
-                                  WorkingDays, ConsultationFee, IsActive, CreatedAt
+            string sql = @"SELECT DoctorId, FullName, Specialty, Phone, Email,
+                                  WorkingDays, ConsultationFee
                            FROM   Doctors
-                           WHERE  IsActive = 1
-                           ORDER  BY FullName COLLATE NOCASE ASC;";
+                           ORDER  BY FullName ASC;";
             try
             {
-                DataTable dt = DatabaseHelper.GetDataTable(sql);
-                foreach (DataRow row in dt.Rows)
-                    list.Add(MapRow(row));
+                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
+                {
+                    conn.Open();
+                    using (var cmd = new SqlCommand(sql, conn))
+                    using (var adapter = new SqlDataAdapter(cmd))
+                    {
+                        DataTable dt = new DataTable();
+                        adapter.Fill(dt);
+                        foreach (DataRow row in dt.Rows)
+                            list.Add(MapRow(row));
+                    }
+                }
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error loading doctors: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
             return list;
         }
 
         public Task<List<Doctor>> GetAllAsync() => Task.Run(() => GetAll());
 
-        // ── Search ────────────────────────────────────────────────────────────
+        // ── Search (SqlDataAdapter – Disconnected) ────────────────────────────
         public List<Doctor> Search(string keyword, string filterSpecialty = null)
         {
             var list = new List<Doctor>();
-            string sql = @"SELECT DoctorID, FullName, Specialty, Phone, Email,
-                                  WorkingDays, ConsultationFee, IsActive, CreatedAt
+            string sql = @"SELECT DoctorId, FullName, Specialty, Phone, Email,
+                                  WorkingDays, ConsultationFee
                            FROM   Doctors
-                           WHERE  IsActive = 1
-                             AND  (@keyword IS NULL OR FullName LIKE @keyword
+                           WHERE  (@keyword IS NULL OR FullName LIKE @keyword
                                    OR Specialty LIKE @keyword OR Phone LIKE @keyword)
                              AND  (@specialty IS NULL OR Specialty = @specialty)
-                           ORDER  BY FullName COLLATE NOCASE ASC;";
+                           ORDER  BY FullName ASC;";
             try
             {
-                DataTable dt = DatabaseHelper.GetDataTable(sql, cmd =>
+                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
                 {
-                    cmd.Parameters.AddWithValue("@keyword",
-                        string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%");
-                    cmd.Parameters.AddWithValue("@specialty",
-                        string.IsNullOrWhiteSpace(filterSpecialty) ? (object)DBNull.Value : filterSpecialty);
-                });
-                foreach (DataRow row in dt.Rows)
-                    list.Add(MapRow(row));
+                    conn.Open();
+                    using (var cmd = new SqlCommand(sql, conn))
+                    {
+                        cmd.Parameters.Add("@keyword", SqlDbType.NVarChar, 200).Value =
+                            string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%";
+                        cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value =
+                            string.IsNullOrWhiteSpace(filterSpecialty) ? (object)DBNull.Value : filterSpecialty;
+
+                        using (var adapter = new SqlDataAdapter(cmd))
+                        {
+                            DataTable dt = new DataTable();
+                            adapter.Fill(dt);
+                            foreach (DataRow row in dt.Rows)
+                                list.Add(MapRow(row));
+                        }
+                    }
+                }
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error searching doctors: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
             return list;
         }
@@ -74,18 +94,18 @@ namespace ClinicManagementSystem.DAL
         // ── Get By ID ─────────────────────────────────────────────────────────
         public Doctor GetById(int doctorId)
         {
-            string sql = @"SELECT DoctorID, FullName, Specialty, Phone, Email,
-                                  WorkingDays, ConsultationFee, IsActive, CreatedAt
-                           FROM   Doctors WHERE DoctorID = @id;";
+            string sql = @"SELECT DoctorId, FullName, Specialty, Phone, Email,
+                                  WorkingDays, ConsultationFee
+                           FROM   Doctors WHERE DoctorId = @id;";
             try
             {
                 DataTable dt = DatabaseHelper.GetDataTable(sql,
-                    cmd => cmd.Parameters.AddWithValue("@id", doctorId));
+                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = doctorId);
                 return dt.Rows.Count > 0 ? MapRow(dt.Rows[0]) : null;
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error fetching doctor: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
@@ -96,23 +116,25 @@ namespace ClinicManagementSystem.DAL
                                (FullName, Specialty, Phone, Email, WorkingDays, ConsultationFee)
                            VALUES
                                (@name, @specialty, @phone, @email, @days, @fee);
-                           SELECT last_insert_rowid();";
+                           SELECT SCOPE_IDENTITY();";
             try
             {
                 object result = DatabaseHelper.ExecuteScalar(sql, cmd =>
                 {
-                    cmd.Parameters.AddWithValue("@name",      doctor.FullName ?? "");
-                    cmd.Parameters.AddWithValue("@specialty", doctor.Specialty ?? "");
-                    cmd.Parameters.AddWithValue("@phone",     doctor.Phone ?? "");
-                    cmd.Parameters.AddWithValue("@email",     doctor.Email ?? "");
-                    cmd.Parameters.AddWithValue("@days",      doctor.WorkingDays ?? "");
-                    cmd.Parameters.AddWithValue("@fee",       (double)doctor.ConsultationFee);
+                    cmd.Parameters.Add("@name",      SqlDbType.NVarChar, 100).Value = doctor.FullName ?? "";
+                    cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value = doctor.Specialty ?? "";
+                    cmd.Parameters.Add("@phone",     SqlDbType.NVarChar, 15).Value = doctor.Phone ?? "";
+                    cmd.Parameters.Add("@email",     SqlDbType.NVarChar, 100).Value =
+                        string.IsNullOrWhiteSpace(doctor.Email) ? (object)DBNull.Value : doctor.Email;
+                    cmd.Parameters.Add("@days",      SqlDbType.NVarChar, 100).Value =
+                        string.IsNullOrWhiteSpace(doctor.WorkingDays) ? (object)DBNull.Value : doctor.WorkingDays;
+                    cmd.Parameters.Add("@fee",       SqlDbType.Decimal).Value = doctor.ConsultationFee;
                 });
                 return Convert.ToInt32(result);
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error inserting doctor: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
@@ -126,38 +148,40 @@ namespace ClinicManagementSystem.DAL
                                Email           = @email,
                                WorkingDays     = @days,
                                ConsultationFee = @fee
-                           WHERE DoctorID = @id;";
+                           WHERE DoctorId = @id;";
             try
             {
                 DatabaseHelper.ExecuteNonQuery(sql, cmd =>
                 {
-                    cmd.Parameters.AddWithValue("@name",      doctor.FullName ?? "");
-                    cmd.Parameters.AddWithValue("@specialty", doctor.Specialty ?? "");
-                    cmd.Parameters.AddWithValue("@phone",     doctor.Phone ?? "");
-                    cmd.Parameters.AddWithValue("@email",     doctor.Email ?? "");
-                    cmd.Parameters.AddWithValue("@days",      doctor.WorkingDays ?? "");
-                    cmd.Parameters.AddWithValue("@fee",       (double)doctor.ConsultationFee);
-                    cmd.Parameters.AddWithValue("@id",        doctor.DoctorID);
+                    cmd.Parameters.Add("@name",      SqlDbType.NVarChar, 100).Value = doctor.FullName ?? "";
+                    cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value = doctor.Specialty ?? "";
+                    cmd.Parameters.Add("@phone",     SqlDbType.NVarChar, 15).Value = doctor.Phone ?? "";
+                    cmd.Parameters.Add("@email",     SqlDbType.NVarChar, 100).Value =
+                        string.IsNullOrWhiteSpace(doctor.Email) ? (object)DBNull.Value : doctor.Email;
+                    cmd.Parameters.Add("@days",      SqlDbType.NVarChar, 100).Value =
+                        string.IsNullOrWhiteSpace(doctor.WorkingDays) ? (object)DBNull.Value : doctor.WorkingDays;
+                    cmd.Parameters.Add("@fee",       SqlDbType.Decimal).Value = doctor.ConsultationFee;
+                    cmd.Parameters.Add("@id",        SqlDbType.Int).Value = doctor.DoctorID;
                 });
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error updating doctor: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
-        // ── Soft Delete ───────────────────────────────────────────────────────
+        // ── Delete (hard delete; FK protection via SqlException 547) ──────────
         public void Delete(int doctorId)
         {
-            string sql = "UPDATE Doctors SET IsActive = 0 WHERE DoctorID = @id;";
+            string sql = "DELETE FROM Doctors WHERE DoctorId = @id;";
             try
             {
                 DatabaseHelper.ExecuteNonQuery(sql,
-                    cmd => cmd.Parameters.AddWithValue("@id", doctorId));
+                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = doctorId);
             }
-            catch (Exception ex)
+            catch (SqlException ex)
             {
-                throw new Exception("Error deleting doctor: " + ex.Message, ex);
+                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
             }
         }
 
@@ -168,7 +192,7 @@ namespace ClinicManagementSystem.DAL
             try
             {
                 DataTable dt = DatabaseHelper.GetDataTable(
-                    "SELECT DISTINCT Specialty FROM Doctors WHERE IsActive=1 ORDER BY Specialty;");
+                    "SELECT DISTINCT Specialty FROM Doctors ORDER BY Specialty;");
                 foreach (DataRow row in dt.Rows)
                     list.Add(row[0].ToString());
             }
@@ -176,15 +200,15 @@ namespace ClinicManagementSystem.DAL
             return list;
         }
 
-        // ── Duplicate Email Check ─────────────────────────────────────────────
+        // ── Duplicate Email Check (ExecuteScalar – Connected) ─────────────────
         public bool EmailExists(string email, int excludeId = 0)
         {
             object result = DatabaseHelper.ExecuteScalar(
-                "SELECT COUNT(1) FROM Doctors WHERE Email=@email AND DoctorID<>@id AND IsActive=1;",
+                "SELECT COUNT(1) FROM Doctors WHERE Email=@email AND DoctorId<>@id;",
                 cmd =>
                 {
-                    cmd.Parameters.AddWithValue("@email", email);
-                    cmd.Parameters.AddWithValue("@id",    excludeId);
+                    cmd.Parameters.Add("@email", SqlDbType.NVarChar, 100).Value = email;
+                    cmd.Parameters.Add("@id",    SqlDbType.Int).Value = excludeId;
                 });
             return Convert.ToInt32(result) > 0;
         }
@@ -192,15 +216,15 @@ namespace ClinicManagementSystem.DAL
         // ── Row Mapper ────────────────────────────────────────────────────────
         private Doctor MapRow(DataRow row) => new Doctor
         {
-            DoctorID        = Convert.ToInt32(row["DoctorID"]),
+            DoctorID        = Convert.ToInt32(row["DoctorId"]),
             FullName        = row["FullName"].ToString(),
             Specialty       = row["Specialty"].ToString(),
             Phone           = row["Phone"].ToString(),
-            Email           = row["Email"].ToString(),
-            WorkingDays     = row["WorkingDays"].ToString(),
+            Email           = row["Email"] == DBNull.Value ? "" : row["Email"].ToString(),
+            WorkingDays     = row["WorkingDays"] == DBNull.Value ? "" : row["WorkingDays"].ToString(),
             ConsultationFee = Convert.ToDecimal(row["ConsultationFee"]),
-            IsActive        = Convert.ToInt32(row["IsActive"]) == 1,
-            CreatedAt       = Convert.ToDateTime(row["CreatedAt"])
+            IsActive        = true,
+            CreatedAt       = DateTime.Now
         };
     }
 }

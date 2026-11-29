@@ -211,7 +211,8 @@ namespace ClinicManagementSystem.Forms
 
             await RunActionAsync(async () =>
             {
-                bool ok = await _dal.CheckInAsync(a.AppointmentID);
+                string user = _currentUser?.Username ?? "Staff";
+                bool ok = await _dal.CheckInAsync(a.AppointmentID, user);
                 if (!ok) ShowStale();
                 await LoadQueueAsync(a.AppointmentID);
             });
@@ -252,8 +253,9 @@ namespace ClinicManagementSystem.Forms
         {
             await RunActionAsync(async () =>
             {
+                string user = _currentUser?.Username ?? "Staff";
                 bool ok = await _dal.ChangeStatusAsync(a.AppointmentID,
-                    Appointment.StatusWaiting, Appointment.StatusInConsultation);
+                    Appointment.StatusWaiting, Appointment.StatusInConsultation, user);
                 if (!ok)
                 {
                     ShowStale();
@@ -287,8 +289,9 @@ namespace ClinicManagementSystem.Forms
 
             await RunActionAsync(async () =>
             {
+                string user = _currentUser?.Username ?? "Staff";
                 bool ok = await _dal.ChangeStatusAsync(a.AppointmentID,
-                    Appointment.StatusInConsultation, Appointment.StatusCompleted);
+                    Appointment.StatusInConsultation, Appointment.StatusCompleted, user);
                 if (!ok) ShowStale();
                 _ticket = null;
                 await LoadQueueAsync();
