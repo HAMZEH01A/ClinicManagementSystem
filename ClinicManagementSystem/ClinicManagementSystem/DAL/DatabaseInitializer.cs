@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Windows.Forms;
 using ClinicManagementSystem.Database;
 using Microsoft.Data.SqlClient;
@@ -12,69 +14,91 @@ namespace ClinicManagementSystem
     /// </summary>
     public static class DatabaseInitializer
     {
-        // ── Task 2: Auto-Start LocalDB If Installed ───────────────────────────
+        // ── Auto-Start LocalDB If Installed ───────────────────────────────────
         /// <summary>
-        /// Attempts to start MSSQLLocalDB silently via sqllocaldb start MSSQLLocalDB
-        /// with a 3-second timeout. Never blocks or throws if sqllocaldb.exe is absent.
+        /// Makes sure the LocalDB instance exists and is running before any server probing:
+        ///   sqllocaldb create MSSQLLocalDB   (recreates a deleted instance; harmless error if it exists)
+        ///   sqllocaldb start  MSSQLLocalDB
+        /// Each command runs without a window and is waited for. Note: sqllocaldb returns exit
+        /// code 0 even when it fails, so we don't branch on the result; GetWorkingServer() checks
+        /// for real by connecting. Never throws if sqllocaldb.exe is not installed.
         /// </summary>
         private static void TryStartLocalDb()
         {
+            string instance = DatabaseHelper.LocalDbInstance;
+            RunSqlLocalDb($"create \"{instance}\"");
+            RunSqlLocalDb($"start \"{instance}\"");
+        }
+
+        /// <summary>Runs sqllocaldb.exe without a window and waits up to 15 s for it to finish.</summary>
+        private static void RunSqlLocalDb(string arguments)
+        {
             try
             {
-                var psi = new System.Diagnostics.ProcessStartInfo
+                var psi = new ProcessStartInfo("sqllocaldb", arguments)
                 {
-                    FileName = "sqllocaldb",
-                    Arguments = "start MSSQLLocalDB",
                     CreateNoWindow = true,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
+                    UseShellExecute = false
                 };
-                using var proc = System.Diagnostics.Process.Start(psi);
-                proc?.WaitForExit(3000);
+                using Process proc = Process.Start(psi);
+                if (proc != null && !proc.WaitForExit(15000))   // a cold LocalDB start can take several seconds
+                    Debug.WriteLine($"[DatabaseInitializer] sqllocaldb {arguments} timed out");
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore if sqllocaldb is not installed; DatabaseHelper will probe .\SQLEXPRESS or localhost
+                // sqllocaldb.exe is not installed: DatabaseHelper then probes .\SQLEXPRESS / localhost.
+                Debug.WriteLine($"[DatabaseInitializer] sqllocaldb {arguments} failed: {ex.Message}");
             }
         }
 
         // ── Main Initialization Method ────────────────────────────────────────
         /// <summary>
-        /// Discovers the active SQL Server instance, creates ClinicManagementDB if missing,
+        /// Discovers the active SQL Server instance, creates (or re-attaches) the database if missing,
         /// creates tables with constraints, and seeds authentic Egyptian sample records.
-        /// If no SQL Server engine is reachable, displays clear setup guidance.
+        /// A message is shown only when every server and every creation option has failed.
         /// </summary>
         public static bool Initialize()
         {
-            // 1. Attempt to start LocalDB if installed
+            // 1. Start LocalDB (waits until the command finishes) before any server probing
             TryStartLocalDb();
 
-            // 2. Connect to master on the detected working server and create database
+            // 2. Connect to master on the detected working server (LocalDB is retried 5 times)
+            SqlConnection master = null;
             try
             {
-                using (var masterConn = new SqlConnection(DatabaseHelper.MasterConnectionString))
-                {
-                    masterConn.Open();
-                    using (var cmd = new SqlCommand(
-                        @"IF DB_ID('ClinicManagementDB') IS NULL CREATE DATABASE ClinicManagementDB;",
-                        masterConn))
-                    {
-                        cmd.ExecuteNonQuery();
-                    }
-                }
+                master = new SqlConnection(DatabaseHelper.MasterConnectionString);
+                master.Open();
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("[DatabaseInitializer] Connection to master failed: " + ex.Message);
+                master?.Dispose();
+                Debug.WriteLine("[DatabaseInitializer] Connection to master failed: " + ex.Message);
 
-                // Task 3: Clear Setup Guidance if No SQL Server Engine Is Installed
-                string notice = "Could not connect to any local SQL Server instance ((localdb)\\MSSQLLocalDB, .\\SQLEXPRESS, or localhost). Please install 'SQL Server Express LocalDB' via Visual Studio Installer or ensure the SQL Server service is running.";
+                string notice = $"Could not connect to any local SQL Server instance ({DatabaseHelper.LocalDbServer}, .\\SQLEXPRESS, or localhost). " +
+                                "Please install 'SQL Server Express LocalDB' via Visual Studio Installer (or run Install_LocalDB.bat) " +
+                                "or make sure the SQL Server service is running.";
                 MessageBox.Show(notice, "Database Notice", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
 
-            // 3. Connect to ClinicManagementDB and ensure schema + seed data
+            // 3. Make sure the database exists: attach leftover files, or create it
+            using (master)
+            {
+                try
+                {
+                    EnsureDatabase(master);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[DatabaseInitializer] Database create/attach failed: " + ex.Message);
+                    MessageBox.Show($"Connected to SQL Server, but the database '{DatabaseHelper.DatabaseName}' could not be created or attached.\n\n" +
+                                    "Check that you have write access to your user folder and that the database files are not open in another program.",
+                        "Database Setup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return false;
+                }
+            }
+
+            // 4. Connect to the application database and ensure schema + seed data
             try
             {
                 using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
@@ -128,6 +152,7 @@ namespace ClinicManagementSystem
                                 DEFAULT 'Scheduled'
                                 CHECK (Status IN ('Scheduled','Waiting','In Consultation','Completed','Cancelled')),
                             TicketNumber    INT            NULL,
+                            Notes           NVARCHAR(500)  NULL,
                             CreatedAt       DATETIME       DEFAULT GETDATE()
                         );
 
@@ -147,6 +172,14 @@ namespace ClinicManagementSystem
                         cmd.ExecuteNonQuery();
                     }
 
+                    // Upgrade: databases created before Appointments.Notes existed get the column added.
+                    using (var cmd = new SqlCommand(
+                        @"IF COL_LENGTH('dbo.Appointments', 'Notes') IS NULL
+                              ALTER TABLE Appointments ADD Notes NVARCHAR(500) NULL;", conn))
+                    {
+                        cmd.ExecuteNonQuery();
+                    }
+
                     SeedUsers(conn);
                     SeedDoctors(conn);
                     SeedPatients(conn);
@@ -156,7 +189,97 @@ namespace ClinicManagementSystem
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("[DatabaseInitializer] Schema creation failed: " + ex.Message);
+                Debug.WriteLine("[DatabaseInitializer] Schema creation failed: " + ex.Message);
+                MessageBox.Show($"Connected to SQL Server, but the {DatabaseHelper.DatabaseName} tables or sample data could not be created:\n\n" + ex.Message,
+                    "Database Setup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
+            }
+        }
+
+        // ── Create or Attach the Database ─────────────────────────────────────
+        /// <summary>
+        /// Makes sure the application database is registered on the server:
+        ///   1. it already exists                    -> nothing to do (data untouched)
+        ///   2. its .mdf file is still on disk       -> ATTACH it, so the old data comes back
+        ///      (e.g. after the LocalDB instance was deleted and recreated)
+        ///   3. no files, or the attach failed       -> CREATE DATABASE normally
+        ///   4. that failed too (old files in the way) -> CREATE with new, time-stamped file names
+        /// Throws only if all options fail.
+        /// </summary>
+        private static void EnsureDatabase(SqlConnection master)
+        {
+            string db = DatabaseHelper.DatabaseName;
+
+            using (var check = new SqlCommand("SELECT DB_ID(@db);", master))
+            {
+                check.Parameters.Add("@db", System.Data.SqlDbType.NVarChar, 128).Value = db;
+                if (check.ExecuteScalar() != DBNull.Value) return;                       // case 1
+            }
+
+            // Where this server keeps its database files (for LocalDB: the user's profile folder).
+            string dataDir = ServerProperty(master, "InstanceDefaultDataPath");
+            string logDir  = ServerProperty(master, "InstanceDefaultLogPath") ?? dataDir;
+
+            if (dataDir != null)
+            {
+                string mdf = Path.Combine(dataDir, db + ".mdf");
+                string ldf = Path.Combine(logDir, db + "_log.ldf");
+
+                // case 2: attach. Without the .ldf, SQL Server rebuilds a new log file.
+                if (File.Exists(mdf))
+                {
+                    string attach = File.Exists(ldf)
+                        ? $"CREATE DATABASE {Name(db)} ON (FILENAME = {Text(mdf)}), (FILENAME = {Text(ldf)}) FOR ATTACH;"
+                        : $"CREATE DATABASE {Name(db)} ON (FILENAME = {Text(mdf)}) FOR ATTACH_REBUILD_LOG;";
+                    if (TryExecute(master, attach)) return;
+                }
+            }
+
+            if (TryExecute(master, $"CREATE DATABASE {Name(db)};")) return;              // case 3
+
+            if (dataDir != null)                                                           // case 4
+            {
+                string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                string mdf = Path.Combine(dataDir, $"{db}_{stamp}.mdf");
+                string ldf = Path.Combine(logDir, $"{db}_{stamp}_log.ldf");
+                string create = $"CREATE DATABASE {Name(db)} " +
+                                $"ON (NAME = {Name(db)}, FILENAME = {Text(mdf)}) " +
+                                $"LOG ON (NAME = {Name(db + "_log")}, FILENAME = {Text(ldf)});";
+                if (TryExecute(master, create)) return;
+            }
+
+            throw new InvalidOperationException($"Database {db} could not be created or attached.");
+        }
+
+        // CREATE DATABASE cannot take @parameters for names or file paths, so the values are
+        // escaped instead: [name] with ']' doubled, and N'text' with quotes doubled.
+        // They come from our own constant and the server's data folder, never from user input.
+        private static string Name(string identifier) => "[" + identifier.Replace("]", "]]") + "]";
+        private static string Text(string value) => "N'" + value.Replace("'", "''") + "'";
+
+        private static string ServerProperty(SqlConnection master, string property)
+        {
+            using (var cmd = new SqlCommand("SELECT CAST(SERVERPROPERTY(@p) AS NVARCHAR(4000));", master))
+            {
+                cmd.Parameters.Add("@p", System.Data.SqlDbType.NVarChar, 128).Value = property;
+                return cmd.ExecuteScalar() as string;   // NULL (not a string) if the server doesn't report it
+            }
+        }
+
+        private static bool TryExecute(SqlConnection master, string sql)
+        {
+            try
+            {
+                using (var cmd = new SqlCommand(sql, master))
+                {
+                    cmd.CommandTimeout = 120;   // creating/attaching files can be slow on first run
+                    cmd.ExecuteNonQuery();
+                }
+                return true;
+            }
+            catch (SqlException ex)
+            {
+                Debug.WriteLine($"[DatabaseInitializer] '{sql}' failed: {ex.Message}");
                 return false;
             }
         }

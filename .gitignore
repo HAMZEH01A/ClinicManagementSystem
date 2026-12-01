@@ -23,3 +23,6 @@ DoctorAppointment.db
 **/[Rr]elease/
 x64/
 x86/
+
+# Local git diff dumps (not part of the project)
+diff.txt

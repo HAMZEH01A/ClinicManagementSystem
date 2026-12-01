@@ -33,10 +33,12 @@ namespace ClinicManagementSystem.Forms
         private ClinicReport _report;
         private DateTime _reportFrom, _reportTo;
         private bool _loading = false;
+        private Font _headerRowFont;   // created once, disposed with the form
 
         public FrmReports()
         {
             InitializeComponent();
+            FormClosed += (s, e) => _headerRowFont?.Dispose();
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlChartCanvas, true);
         }
@@ -185,7 +187,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Could not generate report:\n" + ex.Message, "Database Error",
+                MessageBox.Show("Could not generate report:\n" + DatabaseHelper.FriendlyMessage(ex), "Database Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -250,7 +252,7 @@ namespace ClinicManagementSystem.Forms
                 if ((bool)displayTable.Rows[i]["IsHeader"])
                 {
                     DataGridViewRow row = dgvReportBreakdown.Rows[i];
-                    row.DefaultCellStyle.Font = new Font(dgvReportBreakdown.Font, FontStyle.Bold);
+                    row.DefaultCellStyle.Font = _headerRowFont ??= new Font(dgvReportBreakdown.Font, FontStyle.Bold);
                     row.DefaultCellStyle.BackColor = Color.FromArgb(226, 240, 238);
                     row.DefaultCellStyle.ForeColor = Slate;
                 }
@@ -413,7 +415,7 @@ namespace ClinicManagementSystem.Forms
             catch (Exception ex)
             {
                 using (var f = new Font("Segoe UI", 8F))
-                    g.DrawString("Chart unavailable: " + ex.Message, f, Brushes.DarkRed, 10, 10);
+                    g.DrawString("Chart unavailable: " + DatabaseHelper.FriendlyMessage(ex), f, Brushes.DarkRed, 10, 10);
             }
         }
 

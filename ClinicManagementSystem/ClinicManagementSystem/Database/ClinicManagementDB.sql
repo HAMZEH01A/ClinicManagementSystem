@@ -72,8 +72,14 @@ CREATE TABLE Appointments (
         DEFAULT 'Scheduled'
         CHECK (Status IN ('Scheduled','Waiting','In Consultation','Completed','Cancelled')),
     TicketNumber    INT            NULL,
+    Notes           NVARCHAR(500)  NULL,
     CreatedAt       DATETIME       DEFAULT GETDATE()
 );
+GO
+
+-- Upgrade databases created before the Notes column existed
+IF COL_LENGTH('dbo.Appointments', 'Notes') IS NULL
+    ALTER TABLE Appointments ADD Notes NVARCHAR(500) NULL;
 GO
 
 -- Table: ClinicAuditLog – tracks appointment-related actions

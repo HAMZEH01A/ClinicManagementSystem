@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
+using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
 using ClinicManagementSystem.Services;
 
@@ -80,7 +81,7 @@ namespace ClinicManagementSystem.Forms
             catch (Exception ex)
             {
                 if (IsDisposed) return;
-                MessageBox.Show("Could not load today's queue:\n" + ex.Message,
+                MessageBox.Show("Could not load today's queue:\n" + DatabaseHelper.FriendlyMessage(ex),
                     "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -334,7 +335,7 @@ namespace ClinicManagementSystem.Forms
             catch (Exception ex)
             {
                 if (!IsDisposed)
-                    MessageBox.Show("Operation failed:\n" + ex.Message, "Error",
+                    MessageBox.Show("Operation failed:\n" + DatabaseHelper.FriendlyMessage(ex), "Error",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -475,7 +476,7 @@ namespace ClinicManagementSystem.Forms
             {
                 // A paint failure must never crash the form; show the reason inside the panel instead.
                 using (var f = new Font("Segoe UI", 8F))
-                    g.DrawString("Ticket preview unavailable: " + ex.Message, f, Brushes.DarkRed,
+                    g.DrawString("Ticket preview unavailable: " + DatabaseHelper.FriendlyMessage(ex), f, Brushes.DarkRed,
                         new RectangleF(10, 10, pnlTicketPreview.Width - 20, 80));
             }
             finally

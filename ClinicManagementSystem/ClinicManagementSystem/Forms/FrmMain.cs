@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
+using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
 using ClinicManagementSystem.Services;
 
@@ -339,6 +340,8 @@ namespace ClinicManagementSystem.Forms
         private List<Appointment> _todayAppointments = new List<Appointment>();
         private bool _dashboardLoading;
         private static readonly Font StatusFont = new Font("Segoe UI", 9F, FontStyle.Bold);
+        private static readonly Font NavFontBold = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+        private static readonly Font NavFontRegular = new Font("Segoe UI", 9.5F, FontStyle.Regular);
 
         private async Task LoadDashboardAsync()
         {
@@ -374,7 +377,7 @@ namespace ClinicManagementSystem.Forms
             catch (Exception ex)
             {
                 if (!IsDisposed)
-                    lblTodayHeader.Text = "Today's Appointments && Queue Status  (could not load: " + ex.Message + ")";
+                    lblTodayHeader.Text = "Today's Appointments && Queue Status  (could not load: " + DatabaseHelper.FriendlyMessage(ex) + ")";
             }
             finally
             {
@@ -416,16 +419,9 @@ namespace ClinicManagementSystem.Forms
             foreach (var b in navButtons)
             {
                 if (b == null) continue;
-                if (b == activeBtn)
-                {
-                    b.BackColor = activeBack;
-                    b.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-                }
-                else
-                {
-                    b.BackColor = normalBack;
-                    b.Font = new Font("Segoe UI", 9.5F, FontStyle.Regular);
-                }
+                bool active = b == activeBtn;
+                b.BackColor = active ? activeBack : normalBack;
+                b.Font = active ? NavFontBold : NavFontRegular;   // shared fonts: no new GDI object per click
             }
         }
 

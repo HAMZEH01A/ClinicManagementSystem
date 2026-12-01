@@ -115,7 +115,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Could not load doctors and patients:\n" + ex.Message,
+                MessageBox.Show("Could not load doctors and patients:\n" + DatabaseHelper.FriendlyMessage(ex),
                     "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -151,7 +151,7 @@ namespace ClinicManagementSystem.Forms
                        a.PatientId, a.DoctorId,
                        a.AppointmentDate,
                        FORMAT(a.AppointmentDate, 'yyyy-MM-dd') AS AppointmentDateFormatted,
-                       a.TimeSlot, a.Status, a.TicketNumber,
+                       a.TimeSlot, a.Status, a.TicketNumber, a.Notes,
                        p.FullName AS PatientName,
                        d.FullName AS DoctorName, d.Specialty,
                        CAST(CAST(d.ConsultationFee AS DECIMAL(10,2)) AS VARCHAR(20)) + ' EGP' AS FeeDisplay
@@ -161,7 +161,7 @@ namespace ClinicManagementSystem.Forms
                 WHERE  (@kw IS NULL OR p.FullName LIKE @kw OR d.FullName LIKE @kw OR d.Specialty LIKE @kw)
                   AND  (@status IS NULL OR a.Status = @status)
                   AND  (@date IS NULL OR a.AppointmentDate = @date)
-                ORDER  BY a.AppointmentDate DESC, a.TimeSlot ASC;";
+                ORDER  BY a.AppointmentDate DESC, TRY_CAST(a.TimeSlot AS TIME) ASC;";
 
             try
             {
@@ -205,7 +205,7 @@ namespace ClinicManagementSystem.Forms
             catch (Exception ex)
             {
                 lblCount.Text = "Load failed";
-                MessageBox.Show("Error loading appointments:\n" + ex.Message,
+                MessageBox.Show("Error loading appointments:\n" + DatabaseHelper.FriendlyMessage(ex),
                     "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -308,6 +308,8 @@ namespace ClinicManagementSystem.Forms
             if (stIdx >= 0) cmbStatus.SelectedIndex = stIdx;
             cmbStatus.Enabled = true;
 
+            txtNotes.Text = row["Notes"] == DBNull.Value ? "" : row["Notes"].ToString();
+
             lblBookingTitle.Text = $"Edit Appointment {row["DisplayCode"]}";
             btnConfirmBooking.Text = "Update Appointment";
         }
@@ -389,7 +391,7 @@ namespace ClinicManagementSystem.Forms
                             "Confirm Cancel", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                         return;
 
-                    bool cancelled = _dal.Cancel(apptId);
+                    bool cancelled = _dal.Cancel(apptId, FrmLogin.CurrentUser?.Username ?? "System");
                     MessageBox.Show(cancelled ? "Appointment marked as Cancelled." : "Only active appointments can be cancelled.",
                         "Cancel", MessageBoxButtons.OK, cancelled ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
@@ -403,7 +405,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Operation failed:\n" + ex.Message, "Database Error",
+                MessageBox.Show("Operation failed:\n" + DatabaseHelper.FriendlyMessage(ex), "Database Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -437,6 +439,7 @@ namespace ClinicManagementSystem.Forms
                 DoctorID        = doctor.Id,
                 AppointmentDate = dtpAppointmentDate.Value.Date,
                 TimeSlot        = cmbTimeSlot.SelectedItem.ToString(),
+                Notes           = txtNotes.Text.Trim(),
                 Status          = isNew ? Appointment.StatusScheduled : cmbStatus.SelectedItem?.ToString() ?? Appointment.StatusScheduled
             };
             bool active = Appointment.IsActiveStatus(appt.Status);
@@ -524,7 +527,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Failed to save appointment:\n" + ex.Message, "Database Error",
+                MessageBox.Show("Failed to save appointment:\n" + DatabaseHelper.FriendlyMessage(ex), "Database Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally

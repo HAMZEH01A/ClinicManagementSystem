@@ -95,7 +95,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Error loading doctors from database:\n" + ex.Message,
+                MessageBox.Show("Error loading doctors from database:\n" + DatabaseHelper.FriendlyMessage(ex),
                     "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -363,7 +363,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Failed to save doctor:\n" + ex.Message, "Save Error",
+                MessageBox.Show("Failed to save doctor:\n" + DatabaseHelper.FriendlyMessage(ex), "Save Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -411,7 +411,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Failed to delete doctor:\n" + ex.Message, "Delete Error",
+                MessageBox.Show("Failed to delete doctor:\n" + DatabaseHelper.FriendlyMessage(ex), "Delete Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally

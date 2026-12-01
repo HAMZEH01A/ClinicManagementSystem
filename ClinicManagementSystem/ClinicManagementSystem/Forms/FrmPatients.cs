@@ -18,8 +18,9 @@ namespace ClinicManagementSystem.Forms
         private bool _isEditing = false;
         private readonly User _currentUser;
 
-        /// <summary>Doctors can view patients and update notes, but not delete records.</summary>
-        private bool CanDelete => _currentUser == null || !_currentUser.IsDoctor;
+        /// <summary>Doctors can view patients and update medical notes only: no registering, editing details or deleting.</summary>
+        private bool IsDoctorView => _currentUser != null && _currentUser.IsDoctor;
+        private bool CanDelete => !IsDoctorView;
 
         public FrmPatients() : this(null) { }
 
@@ -32,6 +33,18 @@ namespace ClinicManagementSystem.Forms
             {
                 btnDelete.Visible = false;
                 btnCancel.Left = btnDelete.Left;
+            }
+
+            if (IsDoctorView)
+            {
+                // Personal and contact details are front-desk data; the doctor only edits medical notes.
+                txtName.ReadOnly = true;
+                txtPhone.ReadOnly = true;
+                txtAddress.ReadOnly = true;
+                cmbGender.Enabled = false;
+                dtpDOB.Enabled = false;
+                btnNew.Visible = false;
+                lblNotes.Text = "Medical History Notes (editable)";
             }
         }
 
@@ -114,7 +127,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Error loading patients from database:\n" + ex.Message,
+                MessageBox.Show("Error loading patients from database:\n" + DatabaseHelper.FriendlyMessage(ex),
                     "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -171,7 +184,8 @@ namespace ClinicManagementSystem.Forms
 
                 _isEditing = true;
                 lblFormTitle.Text = "Patient Details";
-                btnSave.Text = "Update Patient";
+                btnSave.Text = IsDoctorView ? "Update Notes" : "Update Patient";
+                btnSave.Enabled = true;
                 btnDelete.Enabled = CanDelete;
                 errorProvider.Clear();
             }
@@ -192,8 +206,9 @@ namespace ClinicManagementSystem.Forms
             txtPhone.Clear();
             txtAddress.Clear();
             txtNotes.Clear();
-            lblFormTitle.Text = "Register New Patient";
-            btnSave.Text = "Save Patient";
+            lblFormTitle.Text = IsDoctorView ? "Select a patient to update notes" : "Register New Patient";
+            btnSave.Text = IsDoctorView ? "Update Notes" : "Save Patient";
+            btnSave.Enabled = !IsDoctorView;   // doctors cannot register patients
             btnDelete.Enabled = false;
             errorProvider.Clear();
             dgvPatients.ClearSelection();
@@ -258,6 +273,12 @@ namespace ClinicManagementSystem.Forms
         // ── CRUD: INSERT / UPDATE (Re-fill immediately) ───────────────────────
         private void btnSave_Click(object sender, EventArgs e)
         {
+            if (IsDoctorView)
+            {
+                SaveDoctorNotes();
+                return;
+            }
+
             if (!ValidateForm())
                 return;
 
@@ -329,12 +350,61 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Failed to save patient:\n" + ex.Message, "Save Error",
+                MessageBox.Show("Failed to save patient:\n" + DatabaseHelper.FriendlyMessage(ex), "Save Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
                 btnSave.Enabled = true;
+                SetLoading(false);
+            }
+        }
+
+        /// <summary>Doctor view: updates only the MedicalHistory column of the selected patient.</summary>
+        private void SaveDoctorNotes()
+        {
+            if (!_isEditing || _editingPatientId == 0)
+            {
+                MessageBox.Show("Select a patient first.", "No Selection",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string notes = string.IsNullOrWhiteSpace(txtNotes.Text) ? null : txtNotes.Text.Trim();
+            if (notes != null && notes.Length > 500)
+            {
+                errorProvider.SetError(txtNotes, "Notes cannot be longer than 500 characters.");
+                return;
+            }
+
+            btnSave.Enabled = false;
+            SetLoading(true, "Updating medical notes...");
+            try
+            {
+                DatabaseHelper.ExecuteNonQuery(
+                    "UPDATE Patients SET MedicalHistory = @notes WHERE PatientId = @id;",
+                    cmd =>
+                    {
+                        cmd.Parameters.Add("@notes", SqlDbType.NVarChar, 500).Value = (object)notes ?? DBNull.Value;
+                        cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingPatientId;
+                    });
+
+                MessageBox.Show("Medical notes updated successfully!", "Success",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                LoadPatients();
+            }
+            catch (SqlException ex)
+            {
+                HandleSqlException(ex, "Updating Notes");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Failed to update notes:\n" + DatabaseHelper.FriendlyMessage(ex), "Save Error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                btnSave.Enabled = _isEditing;
                 SetLoading(false);
             }
         }
@@ -377,7 +447,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Failed to delete patient:\n" + ex.Message, "Delete Error",
+                MessageBox.Show("Failed to delete patient:\n" + DatabaseHelper.FriendlyMessage(ex), "Delete Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally

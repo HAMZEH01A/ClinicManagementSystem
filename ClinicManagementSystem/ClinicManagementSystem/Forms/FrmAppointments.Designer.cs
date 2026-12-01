@@ -246,7 +246,7 @@ namespace ClinicManagementSystem.Forms
 
             this.cmbPatient.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.cmbPatient.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            // Items are loaded from SQLite at runtime (FrmAppointments.LoadLookupsAsync)
+            // Items are loaded from SQL Server at runtime (FrmAppointments.LoadLookups, SqlDataReader)
             this.cmbPatient.Location = new System.Drawing.Point(16, y); this.cmbPatient.Size = new System.Drawing.Size(285, 25);
             this.cmbPatient.TabIndex = 0;
             y += 34;
@@ -259,7 +259,7 @@ namespace ClinicManagementSystem.Forms
 
             this.cmbDoctor.Font = new System.Drawing.Font("Segoe UI", 9.5F);
             this.cmbDoctor.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            // Items are loaded from SQLite at runtime (FrmAppointments.LoadLookupsAsync)
+            // Items are loaded from SQL Server at runtime (FrmAppointments.LoadLookups, SqlDataReader)
             this.cmbDoctor.Location = new System.Drawing.Point(16, y); this.cmbDoctor.Size = new System.Drawing.Size(285, 25);
             this.cmbDoctor.TabIndex = 1;
             y += 34;

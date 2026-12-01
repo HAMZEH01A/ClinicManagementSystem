@@ -12,71 +12,107 @@ namespace ClinicManagementSystem.Database
     /// </summary>
     public static class DatabaseHelper
     {
+        // ── Names used everywhere (single place to change them) ───────────────
+        /// <summary>LocalDB instance the app starts and connects to first.</summary>
+        internal static string LocalDbInstance = "MSSQLLocalDB";
+
+        /// <summary>Name of the application database.</summary>
+        internal static string DatabaseName = "ClinicManagementDB";
+
+        /// <summary>LocalDB server address, e.g. (localdb)\MSSQLLocalDB.</summary>
+        public static string LocalDbServer => @"(localdb)\" + LocalDbInstance;
+
+        private const int LocalDbProbeAttempts = 5;     // a just-started LocalDB can need a few seconds
+        private static readonly TimeSpan LocalDbProbeDelay = TimeSpan.FromSeconds(1);
+
         private static string _resolvedServer;
         private static bool _isInitialized = false;
+        private static bool _initAttempted = false;
         private static readonly object _initLock = new object();
 
-        // ── Task 1: Automatic SQL Server Instance Discovery ───────────────────
+        // ── Automatic SQL Server Instance Discovery ───────────────────────────
         /// <summary>
-        /// Probes candidate local SQL Server instances in priority order using a fast
-        /// connection timeout (Connect Timeout=3) and caches the first working server.
+        /// Finds a working SQL Server and caches it. LocalDB is probed up to 5 times (1 s apart)
+        /// because it may still be starting; then .\SQLEXPRESS, localhost, "." and
+        /// (localdb)\ProjectModels are each tried once with a short timeout.
         /// </summary>
         public static string GetWorkingServer()
         {
             if (!string.IsNullOrEmpty(_resolvedServer))
                 return _resolvedServer;
 
-            string[] candidates = new[]
+            for (int attempt = 1; attempt <= LocalDbProbeAttempts; attempt++)
             {
-                @"(localdb)\MSSQLLocalDB",
-                @".\SQLEXPRESS",
-                "localhost",
-                ".",
-                @"(localdb)\ProjectModels"
-            };
-
-            foreach (string server in candidates)
-            {
-                string testConnStr = $"Server={server};Database=master;Integrated Security=True;TrustServerCertificate=True;Connect Timeout=3;";
-                try
-                {
-                    using var conn = new SqlConnection(testConnStr);
-                    conn.Open();
-                    _resolvedServer = server;
-                    return _resolvedServer;
-                }
-                catch
-                {
-                    // Try next candidate server
-                }
+                if (CanConnect(LocalDbServer, timeoutSeconds: 5))
+                    return _resolvedServer = LocalDbServer;
+                if (attempt < LocalDbProbeAttempts)
+                    System.Threading.Thread.Sleep(LocalDbProbeDelay);
             }
 
-            // Fallback default if none responded yet
-            _resolvedServer = @"(localdb)\MSSQLLocalDB";
-            return _resolvedServer;
+            foreach (string server in new[] { @".\SQLEXPRESS", "localhost", ".", @"(localdb)\ProjectModels" })
+            {
+                if (CanConnect(server, timeoutSeconds: 3))
+                    return _resolvedServer = server;
+            }
+
+            // Nothing answered: default to LocalDB; the caller shows the setup message when it fails.
+            return _resolvedServer = LocalDbServer;
+        }
+
+        /// <summary>True if a connection to the server's master database can be opened.</summary>
+        private static bool CanConnect(string server, int timeoutSeconds)
+        {
+            try
+            {
+                using var conn = new SqlConnection(
+                    $"Server={server};Database=master;Integrated Security=True;TrustServerCertificate=True;Connect Timeout={timeoutSeconds};");
+                conn.Open();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[DatabaseHelper] {server} not reachable: {ex.Message}");
+                return false;
+            }
         }
 
         /// <summary>Connection string to the master database on the active instance.</summary>
         public static string MasterConnectionString =>
             $"Server={GetWorkingServer()};Database=master;Integrated Security=True;TrustServerCertificate=True;";
 
-        /// <summary>Connection string to the ClinicManagementDB database on the active instance.</summary>
+        /// <summary>Connection string to the application database on the active instance.</summary>
         public static string ConnectionString =>
-            $"Server={GetWorkingServer()};Database=ClinicManagementDB;Integrated Security=True;TrustServerCertificate=True;";
+            $"Server={GetWorkingServer()};Database={DatabaseName};Integrated Security=True;TrustServerCertificate=True;";
 
         /// <summary>Convenience alias used across the application.</summary>
         public static string ConnString => ConnectionString;
 
-        /// <summary>Resets the cached server name (useful if SQL service was started after launch).</summary>
-        public static void ResetResolvedServer() => _resolvedServer = null;
-
-        // ── Database Initialization ───────────────────────────────────────────
-        public static bool InitializeDatabase()
+        /// <summary>
+        /// Forgets the cached server AND the "already initialized" flag, so the next
+        /// InitializeDatabase() call really probes and initializes again (used for a retry).
+        /// </summary>
+        public static void ResetResolvedServer()
         {
-            if (_isInitialized) return true;
             lock (_initLock)
             {
-                if (_isInitialized) return true;
+                _resolvedServer = null;
+                _initAttempted = false;
+                _isInitialized = false;
+            }
+        }
+
+        // ── Database Initialization ───────────────────────────────────────────
+
+        /// <summary>
+        /// Runs DatabaseInitializer once per application run and caches the result, so startup and
+        /// the login screen never probe servers (or show the setup warning) twice.
+        /// </summary>
+        public static bool InitializeDatabase()
+        {
+            lock (_initLock)
+            {
+                if (_initAttempted) return _isInitialized;
+                _initAttempted = true;
                 _isInitialized = DatabaseInitializer.Initialize();
                 return _isInitialized;
             }
@@ -162,6 +198,21 @@ namespace ClinicManagementSystem.Database
                 default:
                     return ex.Message;
             }
+        }
+
+        /// <summary>
+        /// Text that is safe to show the user for any exception:
+        ///   - SqlException                       -> translated (duplicate, FK, connection, ...)
+        ///   - exception already translated by the DAL (it wraps the SqlException) -> its message
+        ///   - anything else                      -> a general sentence; technical details go to Debug output
+        /// </summary>
+        public static string FriendlyMessage(Exception ex)
+        {
+            if (ex is SqlException sqlEx) return TranslateSqlException(sqlEx);
+            if (ex.InnerException is SqlException) return ex.Message;
+
+            System.Diagnostics.Debug.WriteLine("[Unexpected error] " + ex);
+            return "An unexpected error occurred. Please try again, and restart the application if it keeps happening.";
         }
 
         public static bool TestConnection(out string errorMessage)

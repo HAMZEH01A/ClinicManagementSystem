@@ -22,7 +22,10 @@ namespace ClinicManagementSystem.DAL
 
         private const string SelectJoined = @"
             SELECT a.AppointmentId, a.PatientId, a.DoctorId, a.AppointmentDate, a.TimeSlot,
-                   a.Status, a.TicketNumber, a.CreatedAt,
+                   a.Status, a.TicketNumber, a.Notes, a.CreatedAt,
+                   (SELECT MAX(l.LoggedAt) FROM ClinicAuditLog l
+                    WHERE  l.AppointmentId = a.AppointmentId
+                      AND  l.ActionTaken LIKE N'%→ Waiting') AS CheckInTime,
                    p.FullName AS PatientName,
                    d.FullName AS DoctorName, d.Specialty, d.ConsultationFee
             FROM   Appointments a
@@ -165,9 +168,9 @@ namespace ClinicManagementSystem.DAL
 
                         // Command 1: INSERT appointment
                         string insertSql = @"
-                            INSERT INTO Appointments (PatientId, DoctorId, AppointmentDate, TimeSlot, Status, TicketNumber)
+                            INSERT INTO Appointments (PatientId, DoctorId, AppointmentDate, TimeSlot, Status, TicketNumber, Notes)
                             OUTPUT INSERTED.AppointmentId
-                            VALUES (@p, @d, @date, @slot, @status, @ticket);";
+                            VALUES (@p, @d, @date, @slot, @status, @ticket, @notes);";
 
                         int newId;
                         using (var cmd1 = new SqlCommand(insertSql, conn, tx))
@@ -179,6 +182,7 @@ namespace ClinicManagementSystem.DAL
                             cmd1.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value = appt.Status ?? Appointment.StatusScheduled;
                             cmd1.Parameters.Add("@ticket", SqlDbType.Int).Value =
                                 appt.QueueNumber.HasValue ? (object)appt.QueueNumber.Value : DBNull.Value;
+                            cmd1.Parameters.Add("@notes", SqlDbType.NVarChar, 500).Value = NotesValue(appt.Notes);
                             newId = Convert.ToInt32(cmd1.ExecuteScalar());
                         }
 
@@ -200,12 +204,12 @@ namespace ClinicManagementSystem.DAL
                     }
                     catch (SqlException ex)
                     {
-                        try { tx.Rollback(); } catch { }
+                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
                         throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
                     }
                     catch (Exception)
                     {
-                        try { tx.Rollback(); } catch { }
+                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
                         throw;
                     }
                 }
@@ -225,6 +229,7 @@ namespace ClinicManagementSystem.DAL
                     AppointmentDate = @date,
                     TimeSlot        = @slot,
                     Status          = @status,
+                    Notes           = @notes,
                     TicketNumber    = CASE
                         WHEN @status = 'Scheduled' THEN NULL
                         WHEN @status IN ('Waiting','In Consultation') AND TicketNumber IS NULL
@@ -244,6 +249,7 @@ namespace ClinicManagementSystem.DAL
                     cmd.Parameters.Add("@date", SqlDbType.Date).Value = appt.AppointmentDate.Date;
                     cmd.Parameters.Add("@slot", SqlDbType.NVarChar, 20).Value = appt.TimeSlot ?? "";
                     cmd.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value = appt.Status ?? Appointment.StatusScheduled;
+                    cmd.Parameters.Add("@notes", SqlDbType.NVarChar, 500).Value = NotesValue(appt.Notes);
                     cmd.Parameters.Add("@id", SqlDbType.Int).Value = appt.AppointmentID;
                 });
                 return rows > 0;
@@ -318,12 +324,12 @@ namespace ClinicManagementSystem.DAL
                     }
                     catch (SqlException ex)
                     {
-                        try { tx.Rollback(); } catch { }
+                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
                         throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
                     }
                     catch (Exception)
                     {
-                        try { tx.Rollback(); } catch { }
+                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
                         throw;
                     }
                 }
@@ -333,41 +339,111 @@ namespace ClinicManagementSystem.DAL
         public Task<bool> ChangeStatusAsync(int appointmentId, string fromStatus, string toStatus, string performedBy = "System")
             => Task.Run(() => ChangeStatus(appointmentId, fromStatus, toStatus, performedBy));
 
-        /// <summary>Cancels any not-yet-finished appointment.</summary>
-        public bool Cancel(int appointmentId)
+        /// <summary>
+        /// Cancels any not-yet-finished appointment inside a SqlTransaction:
+        ///   Command 1: UPDATE Appointments SET Status = 'Cancelled' (OUTPUT the previous status)
+        ///   Command 2: INSERT INTO ClinicAuditLog
+        /// </summary>
+        public bool Cancel(int appointmentId, string performedBy = "System")
         {
-            string sql = $@"UPDATE Appointments SET Status = 'Cancelled'
-                            WHERE AppointmentId = @id AND Status IN {ActiveStatusList};";
-            try
+            using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
             {
-                return DatabaseHelper.ExecuteNonQuery(sql,
-                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId) > 0;
-            }
-            catch (SqlException ex)
-            {
-                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
+                conn.Open();
+                using (SqlTransaction tx = conn.BeginTransaction())
+                {
+                    try
+                    {
+                        string previousStatus;
+                        using (var cmd1 = new SqlCommand($@"
+                            UPDATE Appointments SET Status = 'Cancelled'
+                            OUTPUT DELETED.Status
+                            WHERE AppointmentId = @id AND Status IN {ActiveStatusList};", conn, tx))
+                        {
+                            cmd1.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId;
+                            previousStatus = cmd1.ExecuteScalar() as string;
+                        }
+
+                        if (previousStatus == null)
+                        {
+                            tx.Rollback();
+                            return false;   // not found, or already finished
+                        }
+
+                        using (var cmd2 = new SqlCommand(@"
+                            INSERT INTO ClinicAuditLog (AppointmentId, ActionTaken, PerformedBy)
+                            VALUES (@appId, @action, @user);", conn, tx))
+                        {
+                            cmd2.Parameters.Add("@appId", SqlDbType.Int).Value = appointmentId;
+                            cmd2.Parameters.Add("@action", SqlDbType.NVarChar, 100).Value =
+                                $"Status changed: {previousStatus} → {Appointment.StatusCancelled}";
+                            cmd2.Parameters.Add("@user", SqlDbType.NVarChar, 50).Value = performedBy;
+                            cmd2.ExecuteNonQuery();
+                        }
+
+                        tx.Commit();
+                        return true;
+                    }
+                    catch (SqlException ex)
+                    {
+                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
+                    }
+                    catch (Exception)
+                    {
+                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        throw;
+                    }
+                }
             }
         }
 
-        public Task<bool> CancelAsync(int appointmentId) => Task.Run(() => Cancel(appointmentId));
+        public Task<bool> CancelAsync(int appointmentId, string performedBy = "System")
+            => Task.Run(() => Cancel(appointmentId, performedBy));
 
         /// <summary>Permanently deletes an appointment, but only if it is Cancelled.</summary>
         public bool DeleteCancelled(int appointmentId)
         {
-            try
+            // Both deletes run in one transaction, and the audit rows are only removed when the
+            // appointment really is Cancelled, so a non-cancelled record never loses its history.
+            using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
             {
-                // First delete any audit log entries referencing this appointment
-                DatabaseHelper.ExecuteNonQuery(
-                    "DELETE FROM ClinicAuditLog WHERE AppointmentId = @id;",
-                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId);
+                conn.Open();
+                using (SqlTransaction tx = conn.BeginTransaction())
+                {
+                    try
+                    {
+                        using (var cmd1 = new SqlCommand(
+                            @"DELETE FROM ClinicAuditLog
+                              WHERE AppointmentId = @id
+                                AND EXISTS (SELECT 1 FROM Appointments
+                                            WHERE AppointmentId = @id AND Status = 'Cancelled');", conn, tx))
+                        {
+                            cmd1.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId;
+                            cmd1.ExecuteNonQuery();
+                        }
 
-                return DatabaseHelper.ExecuteNonQuery(
-                    "DELETE FROM Appointments WHERE AppointmentId = @id AND Status = 'Cancelled';",
-                    cmd => cmd.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId) > 0;
-            }
-            catch (SqlException ex)
-            {
-                throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
+                        int rows;
+                        using (var cmd2 = new SqlCommand(
+                            "DELETE FROM Appointments WHERE AppointmentId = @id AND Status = 'Cancelled';", conn, tx))
+                        {
+                            cmd2.Parameters.Add("@id", SqlDbType.Int).Value = appointmentId;
+                            rows = cmd2.ExecuteNonQuery();
+                        }
+
+                        tx.Commit();
+                        return rows > 0;
+                    }
+                    catch (SqlException ex)
+                    {
+                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
+                    }
+                    catch (Exception)
+                    {
+                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        throw;
+                    }
+                }
             }
         }
 
@@ -504,6 +580,9 @@ namespace ClinicManagementSystem.DAL
         public Task<ClinicReport> GetReportAsync(DateTime from, DateTime to) => Task.Run(() => GetReport(from, to));
 
         // ── Mapping helpers ───────────────────────────────────────────────────
+        private static object NotesValue(string notes) =>
+            string.IsNullOrWhiteSpace(notes) ? (object)DBNull.Value : notes.Trim();
+
         private static int ToInt(object v) => v == null || v == DBNull.Value ? 0 : Convert.ToInt32(v);
         private static decimal ToDecimal(object v) => v == null || v == DBNull.Value ? 0m : Convert.ToDecimal(v);
 
@@ -518,8 +597,9 @@ namespace ClinicManagementSystem.DAL
                 TimeSlot        = row["TimeSlot"].ToString(),
                 Status          = row["Status"].ToString(),
                 QueueNumber     = row["TicketNumber"] == DBNull.Value ? (int?)null : Convert.ToInt32(row["TicketNumber"]),
-                CheckInTime     = null, // SQL Server schema uses TicketNumber instead of separate CheckInTime
-                Notes           = null, // Notes removed in SQL Server schema; kept in model for display compatibility
+                // Check-in time comes from the audit log entry written when the status moved to Waiting.
+                CheckInTime     = row["CheckInTime"] == DBNull.Value ? (DateTime?)null : Convert.ToDateTime(row["CheckInTime"]),
+                Notes           = row["Notes"] == DBNull.Value ? null : row["Notes"].ToString(),
                 CreatedAt       = Convert.ToDateTime(row["CreatedAt"]),
                 PatientName     = row["PatientName"].ToString(),
                 DoctorName      = row["DoctorName"].ToString(),

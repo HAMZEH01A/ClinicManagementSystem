@@ -47,7 +47,7 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Database notice: " + ex.Message;
+                lblStatus.Text = "Database notice: " + DatabaseHelper.FriendlyMessage(ex);
                 lblStatus.ForeColor = Color.DarkOrange;
             }
 
@@ -98,8 +98,8 @@ namespace ClinicManagementSystem.Forms
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Login error: " + ex.Message;
-                MessageBox.Show("Login error:\n" + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                lblStatus.Text = "Login error: " + DatabaseHelper.FriendlyMessage(ex);
+                MessageBox.Show("Login error:\n" + DatabaseHelper.FriendlyMessage(ex), "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
