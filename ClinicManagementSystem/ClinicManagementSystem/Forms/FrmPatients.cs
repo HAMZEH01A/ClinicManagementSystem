@@ -27,7 +27,9 @@ namespace ClinicManagementSystem.Forms
 
         public FrmPatients(User currentUser)
         {
+            PerfLog.Mark("Patients: ctor start");
             InitializeComponent();
+            PerfLog.Mark("Patients: InitializeComponent done");
             _currentUser = currentUser;
 
             if (!CanDelete)
@@ -48,7 +50,9 @@ namespace ClinicManagementSystem.Forms
                 lblNotes.Text = "Medical History Notes (editable)";
             }
 
+            PerfLog.Mark("Patients: ApplyTheme start");
             ApplyTheme();
+            PerfLog.Mark("Patients: ApplyTheme done (ctor end)");
         }
 
         // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
@@ -121,6 +125,7 @@ namespace ClinicManagementSystem.Forms
         // ── Disconnected Data Access (SqlDataAdapter + DataTable + BindingSource) ──
         private void LoadPatients()
         {
+            PerfLog.Mark("Patients: data load start");
             SetLoading(true, "Loading patients...");
 
             string keyword = txtSearch.Text.Trim();
@@ -173,6 +178,7 @@ namespace ClinicManagementSystem.Forms
             finally
             {
                 SetLoading(false);
+                PerfLog.Mark("Patients: data load end (query + Fill + bind)");
             }
         }
 

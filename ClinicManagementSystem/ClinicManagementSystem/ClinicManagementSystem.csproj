@@ -11,6 +11,11 @@
     <AssemblyName>ClinicManagementSystem</AssemblyName>
   </PropertyGroup>
 
+  <!-- Timing marks for module switching (UI/PerfLog.cs): dotnet build -p:PerfTrace=true -->
+  <PropertyGroup Condition="'$(PerfTrace)' == 'true'">
+    <DefineConstants>$(DefineConstants);PERF_TRACE</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
   </ItemGroup>

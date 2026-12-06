@@ -38,7 +38,9 @@ namespace ClinicManagementSystem.Forms
 
         public FrmWaitingQueue(User currentUser)
         {
+            PerfLog.Mark("Queue: ctor start");
             InitializeComponent();
+            PerfLog.Mark("Queue: InitializeComponent done");
             _currentUser = currentUser;
 
             if (IsDoctorView)
@@ -53,7 +55,9 @@ namespace ClinicManagementSystem.Forms
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlTicketPreview, true);
 
+            PerfLog.Mark("Queue: ApplyTheme start");
             ApplyTheme();
+            PerfLog.Mark("Queue: ApplyTheme done (ctor end)");
         }
 
         // ── Look only: KPI cards, header, grid and ticket panel (no behaviour) ──
@@ -116,6 +120,7 @@ namespace ClinicManagementSystem.Forms
         // ── Load / bind ───────────────────────────────────────────────────────
         private async Task LoadQueueAsync(int? selectAppointmentId = null)
         {
+            PerfLog.Mark("Queue: data load start");
             int? keepId = selectAppointmentId ?? SelectedAppointment?.AppointmentID;
             UseWaitCursor = true;
             try
@@ -138,6 +143,7 @@ namespace ClinicManagementSystem.Forms
             finally
             {
                 if (!IsDisposed) UseWaitCursor = false;
+                PerfLog.Mark("Queue: data load end (query + bind)");
             }
         }
 

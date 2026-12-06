@@ -31,9 +31,13 @@ namespace ClinicManagementSystem.Forms
 
         public FrmAppointments()
         {
+            PerfLog.Mark("Appointments: ctor start");
             InitializeComponent();
+            PerfLog.Mark("Appointments: InitializeComponent done");
             CreateRollbackDemoCheckBox();
+            PerfLog.Mark("Appointments: ApplyTheme start");
             ApplyTheme();
+            PerfLog.Mark("Appointments: ApplyTheme done (ctor end)");
         }
 
         // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
@@ -221,6 +225,7 @@ namespace ClinicManagementSystem.Forms
             string status = cmbFilterStatus.SelectedIndex > 0 ? cmbFilterStatus.SelectedItem.ToString() : null;
             DateTime? date = chkFilterDate.Checked ? dtpFilterDate.Value.Date : (DateTime?)null;
 
+            PerfLog.Mark("Appointments: data load start");
             lblCount.Text = "Loading...";
             UseWaitCursor = true;
 
@@ -290,6 +295,7 @@ namespace ClinicManagementSystem.Forms
             finally
             {
                 UseWaitCursor = false;
+                PerfLog.Mark("Appointments: data load end (query + Fill + bind)");
             }
         }
 

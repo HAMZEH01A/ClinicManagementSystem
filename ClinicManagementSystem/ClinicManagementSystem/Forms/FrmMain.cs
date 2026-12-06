@@ -306,6 +306,10 @@ namespace ClinicManagementSystem.Forms
 
         private void OpenChildForm(Form childForm, Button navBtn)
         {
+            PerfLog.Mark("Main: form constructed, switching");
+#if PERF_TRACE
+            HookFirstPaint(childForm);
+#endif
             CloseActiveChildForm();
 
             pnlMainContainer.Controls.Clear();
@@ -318,8 +322,33 @@ namespace ClinicManagementSystem.Forms
             pnlMainContainer.Controls.Add(childForm);
             pnlMainContainer.Tag = childForm;
             childForm.BringToFront();
+            PerfLog.Mark("Main: Show() start (runs Load)");
             childForm.Show();
+            PerfLog.Mark("Main: Show() returned");
         }
+
+#if PERF_TRACE
+        // Measurement only: when the new screen first paints, and when all queued messages are done.
+        private static void HookFirstPaint(Form f)
+        {
+            bool formPainted = false, gridPainted = false;
+            f.Paint += (s, e) => { if (!formPainted) { formPainted = true; PerfLog.Mark("Main: first paint (form)"); } };
+            foreach (DataGridView g in Descendants(f).OfType<DataGridView>())
+                g.Paint += (s, e) => { if (!gridPainted) { gridPainted = true; PerfLog.Mark("Main: first paint (grid)"); } };
+            EventHandler idle = null;
+            idle = (s, e) => { Application.Idle -= idle; PerfLog.Mark("Main: idle (screen settled)"); };
+            Application.Idle += idle;
+        }
+
+        private static IEnumerable<Control> Descendants(Control root)
+        {
+            foreach (Control c in root.Controls)
+            {
+                yield return c;
+                foreach (Control d in Descendants(c)) yield return d;
+            }
+        }
+#endif
 
         private void ShowDashboardHome()
         {
@@ -529,27 +558,32 @@ namespace ClinicManagementSystem.Forms
         private void btnNavDoctors_Click(object sender, EventArgs e)
         {
             if (!EnsureAdmin("Doctors management")) return;
+            PerfLog.Mark("CLICK Doctors");
             OpenChildForm(new FrmDoctors(), btnNavDoctors);
         }
 
         private void btnNavPatients_Click(object sender, EventArgs e)
         {
+            PerfLog.Mark("CLICK Patients");
             OpenChildForm(new FrmPatients(_currentUser), btnNavPatients);
         }
 
         private void btnNavAppointments_Click(object sender, EventArgs e)
         {
+            PerfLog.Mark("CLICK Appointments");
             OpenChildForm(new FrmAppointments(), btnNavAppointments);
         }
 
         private void btnNavQueue_Click(object sender, EventArgs e)
         {
+            PerfLog.Mark("CLICK Queue");
             OpenChildForm(new FrmWaitingQueue(_currentUser), btnNavQueue);
         }
 
         private void btnNavReports_Click(object sender, EventArgs e)
         {
             if (!EnsureAdmin("Reports & Statistics")) return;
+            PerfLog.Mark("CLICK Reports");
             OpenChildForm(new FrmReports(), btnNavReports);
         }
 

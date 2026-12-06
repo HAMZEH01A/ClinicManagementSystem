@@ -21,8 +21,12 @@ namespace ClinicManagementSystem.Forms
 
         public FrmDoctors()
         {
+            PerfLog.Mark("Doctors: ctor start");
             InitializeComponent();
+            PerfLog.Mark("Doctors: InitializeComponent done");
+            PerfLog.Mark("Doctors: ApplyTheme start");
             ApplyTheme();
+            PerfLog.Mark("Doctors: ApplyTheme done (ctor end)");
         }
 
         // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
@@ -87,6 +91,7 @@ namespace ClinicManagementSystem.Forms
         // ── Disconnected Data Access (SqlDataAdapter + DataTable + BindingSource) ──
         private void LoadDoctors()
         {
+            PerfLog.Mark("Doctors: data load start");
             SetLoading(true, "Loading doctors...");
 
             string keyword = txtSearch.Text.Trim();
@@ -141,6 +146,7 @@ namespace ClinicManagementSystem.Forms
             finally
             {
                 SetLoading(false);
+                PerfLog.Mark("Doctors: data load end (query + Fill + bind)");
             }
         }
 
