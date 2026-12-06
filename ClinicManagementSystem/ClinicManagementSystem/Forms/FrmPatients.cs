@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
@@ -46,6 +47,45 @@ namespace ClinicManagementSystem.Forms
                 btnNew.Visible = false;
                 lblNotes.Text = "Medical History Notes (editable)";
             }
+
+            ApplyTheme();
+        }
+
+        // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Background;
+            Padding = new Padding(Theme.S(this, 24), Theme.S(this, 4), Theme.S(this, 24), Theme.S(this, 20));
+            lblLoadingStatus.BackColor = Theme.PrimaryTint;
+            lblLoadingStatus.ForeColor = Theme.PrimaryHover;
+
+            Theme.StyleInput(txtSearch, cmbFilterGender);
+            Theme.StyleSecondaryButton(btnClearSearch);
+            Theme.StylePrimaryButton(btnNew);
+            Theme.StyleSecondaryButton(btnRefresh);
+            Theme.UseToolbarLayout(pnlTop, lblPageTitle, lblCount,
+                Theme.Field(lblSearchLabel, txtSearch, 240),
+                Theme.Field(lblFilterLabel, cmbFilterGender, 150),
+                Theme.Item(btnClearSearch), Theme.Item(btnNew), Theme.Item(btnRefresh));
+
+            Theme.StyleGrid(dgvPatients);
+            // Short columns fit their content; name, address and notes share the remaining width.
+            colName.FillWeight = 120; colAddress.FillWeight = 120; colNotes.FillWeight = 160;
+            Theme.UseCompactColumns(dgvPatients, colGender, colDOB, colAge, colPhone);
+
+            int gutter = Theme.S(this, 16);
+            pnlForm.Width = Theme.S(this, 350);
+            pnlForm.Padding = Padding.Empty;
+            Theme.MakeCard(pnlForm, gutter);
+            Theme.StyleInput(txtName, cmbGender, dtpDOB, txtPhone, txtAddress, txtNotes);
+            Theme.StylePrimaryButton(btnSave);
+            Theme.StyleDangerButton(btnDelete);
+            Theme.StyleSecondaryButton(btnCancel);
+            Theme.UseStackLayout(pnlForm, gutter, lblFormTitle,
+                new Control[] { lblName, txtName, lblGender, cmbGender, lblDOB, dtpDOB,
+                                lblPhone, txtPhone, lblAddress, txtAddress, lblNotes, txtNotes },
+                new[] { btnSave, btnDelete, btnCancel });
         }
 
         private void btnCancel_Click(object sender, EventArgs e) => ResetForm();

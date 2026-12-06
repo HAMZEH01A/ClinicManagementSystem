@@ -26,3 +26,6 @@ x86/
 
 # Local git diff dumps (not part of the project)
 diff.txt
+
+# UI upgrade screenshots (local review only)
+ui-screenshots/

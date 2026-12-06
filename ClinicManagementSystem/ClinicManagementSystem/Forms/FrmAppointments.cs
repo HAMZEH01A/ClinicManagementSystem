@@ -8,13 +8,14 @@ using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
     public partial class FrmAppointments : Form
     {
-        private static readonly Font StatusFont = new Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
+        private static readonly Font StatusFont = Theme.GridCellBold;
 
         private readonly AppointmentDAL _dal = new AppointmentDAL();
         private BindingSource _bindingSource;
@@ -32,6 +33,51 @@ namespace ClinicManagementSystem.Forms
         {
             InitializeComponent();
             CreateRollbackDemoCheckBox();
+            ApplyTheme();
+        }
+
+        // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Background;
+            Padding = new Padding(Theme.S(this, 24), Theme.S(this, 4), Theme.S(this, 24), Theme.S(this, 20));
+
+            Theme.StyleInput(txtSearch, cmbFilterStatus, chkFilterDate, dtpFilterDate);
+            Theme.StyleSecondaryButton(btnResetFilter);
+            Theme.StylePrimaryButton(btnBookAppointment);
+            Theme.StyleDangerButton(btnCancelSelected);
+            Theme.StyleSecondaryButton(btnRefresh);
+            Theme.UseToolbarLayout(pnlTop, lblPageTitle, lblCount,
+                Theme.Field(lblSearchLbl, txtSearch, 220),
+                Theme.Field(lblStatusLbl, cmbFilterStatus, 160),
+                Theme.Field(chkFilterDate, dtpFilterDate, 130),
+                Theme.Item(btnResetFilter), Theme.Item(btnBookAppointment),
+                Theme.Item(btnCancelSelected), Theme.Item(btnRefresh));
+
+            Theme.StyleGrid(dgvAppointments);
+            Theme.AttachStatusPills(dgvAppointments, colStatus.Name);
+            colPatientName.FillWeight = 130; colDoctorName.FillWeight = 130; colSpecialty.FillWeight = 100;
+            Theme.UseCompactColumns(dgvAppointments, colApptID, colDate, colTimeSlot, colStatus, colFee);
+
+            int gutter = Theme.S(this, 16);
+            // Narrower booking card on small screens so the grid keeps its Status and Fee columns in view.
+            void FitBookingWidth() => pnlBooking.Width = Theme.S(this, ClientSize.Width < Theme.S(this, 1150) ? 300 : 340);
+            Resize += (s, e) => FitBookingWidth();
+            FitBookingWidth();
+            pnlBooking.Padding = Padding.Empty;
+            Theme.MakeCard(pnlBooking, gutter);
+            Theme.StyleInput(cmbPatient, cmbDoctor, dtpAppointmentDate, cmbTimeSlot, cmbStatus, txtNotes);
+            Theme.StylePrimaryButton(btnConfirmBooking);
+            Theme.StyleDangerButton(btnCancelBooking);
+            Theme.StyleSecondaryButton(btnClearBooking);
+            chkSimulateAuditFailure.Font = Theme.Small;
+            chkSimulateAuditFailure.ForeColor = Theme.Danger;
+            Theme.UseStackLayout(pnlBooking, gutter, lblBookingTitle,
+                new Control[] { lblPatientLbl, cmbPatient, lblDoctorLbl, cmbDoctor, lblDateLbl, dtpAppointmentDate,
+                                lblTimeLbl, cmbTimeSlot, lblStatusBookLbl, cmbStatus, lblNotesLbl, txtNotes },
+                new[] { btnConfirmBooking, btnCancelBooking, btnClearBooking },
+                chkSimulateAuditFailure);
         }
 
         // Created in code (not in the Designer), placed under the booking buttons.
@@ -41,7 +87,7 @@ namespace ClinicManagementSystem.Forms
             {
                 Text      = "Demo: simulate audit-log failure (tests Rollback)",
                 Font      = new Font("Segoe UI", 8.5F),
-                ForeColor = Color.FromArgb(192, 57, 43),
+                ForeColor = Theme.Danger,
                 Location  = new Point(btnConfirmBooking.Left, btnConfirmBooking.Bottom + 10),
                 Size      = new Size(285, 36),
                 Checked   = false,
@@ -235,18 +281,7 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private static Color StatusColor(string status)
-        {
-            switch (status)
-            {
-                case Appointment.StatusScheduled:      return Color.FromArgb(41, 128, 185);
-                case Appointment.StatusWaiting:        return Color.FromArgb(230, 126, 34);
-                case Appointment.StatusInConsultation: return Color.FromArgb(15, 118, 110);
-                case Appointment.StatusCompleted:      return Color.FromArgb(39, 174, 96);
-                case Appointment.StatusCancelled:      return Color.FromArgb(192, 57, 43);
-                default:                               return Color.FromArgb(30, 41, 59);
-            }
-        }
+        private static Color StatusColor(string status) => Theme.StatusColor(status);
 
         private void txtSearch_TextChanged(object sender, EventArgs e)
         {

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
@@ -21,6 +22,45 @@ namespace ClinicManagementSystem.Forms
         public FrmDoctors()
         {
             InitializeComponent();
+            ApplyTheme();
+        }
+
+        // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Background;
+            Padding = new Padding(Theme.S(this, 24), Theme.S(this, 4), Theme.S(this, 24), Theme.S(this, 20));
+            lblLoadingStatus.BackColor = Theme.PrimaryTint;
+            lblLoadingStatus.ForeColor = Theme.PrimaryHover;
+
+            Theme.StyleInput(txtSearch, cmbFilterSpecialty);
+            Theme.StyleSecondaryButton(btnClearSearch);
+            Theme.StylePrimaryButton(btnNew);
+            Theme.StyleSecondaryButton(btnRefresh);
+            Theme.UseToolbarLayout(pnlTop, lblPageTitle, lblCount,
+                Theme.Field(lblSearchLabel, txtSearch, 240),
+                Theme.Field(lblFilterLabel, cmbFilterSpecialty, 180),
+                Theme.Item(btnClearSearch), Theme.Item(btnNew), Theme.Item(btnRefresh));
+
+            Theme.StyleGrid(dgvDoctors);
+            // Short columns fit their content; the text-heavy ones share the remaining width.
+            colName.FillWeight = 130; colSpecialty.FillWeight = 100; colEmail.FillWeight = 150; colDays.FillWeight = 120;
+            Theme.UseCompactColumns(dgvDoctors, colPhone, colFee);
+
+            int gutter = Theme.S(this, 16);
+            pnlForm.Width = Theme.S(this, 350);
+            pnlForm.Padding = Padding.Empty;
+            Theme.MakeCard(pnlForm, gutter);
+            Theme.StyleInput(txtName, cmbSpecialty, txtPhone, txtEmail, txtWorkDays, txtFee);
+            Theme.StylePrimaryButton(btnSave);
+            Theme.StyleDangerButton(btnDelete);
+            btnCancel.Text = "Clear";   // the Designer never gave this button a label (it showed blank)
+            Theme.StyleSecondaryButton(btnCancel);
+            Theme.UseStackLayout(pnlForm, gutter, lblFormTitle,
+                new Control[] { lblName, txtName, lblSpecialty, cmbSpecialty, lblPhone, txtPhone,
+                                lblEmail, txtEmail, lblWorkDays, txtWorkDays, lblFee, txtFee },
+                new[] { btnSave, btnDelete, btnCancel });
         }
 
         private void FrmDoctors_Load(object sender, EventArgs e)

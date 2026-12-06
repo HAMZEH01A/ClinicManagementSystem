@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
@@ -22,6 +23,44 @@ namespace ClinicManagementSystem.Forms
             {
                 if (e.CloseReason == CloseReason.UserClosing) Application.Exit();
             };
+            ApplyTheme();
+        }
+
+        // ── Look only: centred white card on the light page background (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            pnlBackground.BackColor = Theme.Background;
+            Theme.MakeCard(pnlCard, 0, 12);
+
+            // Full-width labels would paint over the card's 1px border: inset them slightly.
+            foreach (Label l in new[] { lblTitle, lblSubtitle, lblVersion })
+                l.SetBounds(Theme.S(this, 2), l.Top, pnlCard.Width - Theme.S(this, 4), l.Height);
+            lblTitle.Font = Theme.PageTitle;
+            lblTitle.ForeColor = Theme.TextPrimary;
+            lblSubtitle.Font = Theme.Body;
+            lblSubtitle.ForeColor = Theme.TextMuted;
+            Theme.StyleFieldLabel(lblUser);
+            Theme.StyleFieldLabel(lblPass);
+            Theme.StyleInput(txtUsername, txtPassword, chkShowPassword);
+            // The painted input box extends around the text box: keep the box flush with the labels.
+            foreach (TextBox t in new[] { txtUsername, txtPassword })
+            {
+                Padding pad = Theme.InputPad(t);
+                t.SetBounds(lblUser.Left + pad.Left, t.Top + pad.Top, lblUser.Width - pad.Horizontal, t.Height);
+            }
+            chkShowPassword.Top = txtPassword.Bottom + Theme.InputPad(txtPassword).Bottom + Theme.S(this, 10);
+
+            Theme.StylePrimaryButton(btnLogin);
+            btnLogin.SetBounds(lblUser.Left, chkShowPassword.Bottom + Theme.S(this, 22), lblUser.Width, Theme.S(this, 48));
+            Theme.RoundCorners(btnLogin, 8);
+            lblStatus.Top = btnLogin.Bottom + Theme.S(this, 12);
+            lblStatus.ForeColor = Theme.Danger;
+
+            lblDemoHint.Font = Theme.Small;
+            lblDemoHint.ForeColor = Theme.TextMuted;
+            lblVersion.Font = Theme.Small;
+            lblVersion.ForeColor = Theme.TextMuted;
         }
 
         private void FrmLogin_Load(object sender, EventArgs e)
@@ -42,13 +81,13 @@ namespace ClinicManagementSystem.Forms
                 else
                 {
                     lblStatus.Text = "SQL Server not active. Please ensure SQL Server is running.";
-                    lblStatus.ForeColor = Color.DarkOrange;
+                    lblStatus.ForeColor = Theme.Warning;
                 }
             }
             catch (Exception ex)
             {
                 lblStatus.Text = "Database notice: " + DatabaseHelper.FriendlyMessage(ex);
-                lblStatus.ForeColor = Color.DarkOrange;
+                lblStatus.ForeColor = Theme.Warning;
             }
 
             txtUsername.Focus();
@@ -57,7 +96,7 @@ namespace ClinicManagementSystem.Forms
         private async void btnLogin_Click(object sender, EventArgs e)
         {
             lblStatus.Text = string.Empty;
-            lblStatus.ForeColor = Color.Red;
+            lblStatus.ForeColor = Theme.Danger;
 
             string username = txtUsername.Text.Trim();
             string password = txtPassword.Text;

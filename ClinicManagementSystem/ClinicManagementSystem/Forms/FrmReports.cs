@@ -13,20 +13,15 @@ using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
     public partial class FrmReports : Form
     {
-        private static readonly Color Slate = Color.FromArgb(30, 41, 59);
-        private static readonly Color[] BarColors =
-        {
-            Color.FromArgb(15, 118, 110), Color.FromArgb(41, 128, 185),
-            Color.FromArgb(142, 68, 173), Color.FromArgb(230, 126, 34),
-            Color.FromArgb(39, 174, 96),  Color.FromArgb(192, 57, 43),
-            Color.FromArgb(52, 73, 94),   Color.FromArgb(241, 196, 15)
-        };
+        private static readonly Color Slate = Theme.TextPrimary;
+        private static readonly Color[] BarColors = Theme.ChartColors;
 
         private readonly AppointmentDAL _dal = new AppointmentDAL();
         private BindingSource _reportBindingSource;
@@ -44,6 +39,52 @@ namespace ClinicManagementSystem.Forms
             FormClosed += (s, e) => _headerRowFont?.Dispose();
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlChartCanvas, true);
+            ApplyTheme();
+        }
+
+        // ── Look only: toolbar, KPI cards, chart frame and grid (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Background;
+            Padding = new Padding(Theme.S(this, 24), Theme.S(this, 4), Theme.S(this, 24), Theme.S(this, 20));
+
+            Theme.StyleInput(dtpFrom, dtpTo, cmbReportType);
+            Theme.StylePrimaryButton(btnGenerateReport);
+            Theme.StyleSecondaryButton(btnExport);
+            Theme.UseToolbarLayout(pnlTop, lblPageTitle, null,
+                Theme.Field(lblFromLbl, dtpFrom, 140),
+                Theme.Field(lblToLbl, dtpTo, 140),
+                Theme.Field(lblReportTypeLbl, cmbReportType, 230),
+                Theme.Item(btnGenerateReport), Theme.Item(btnExport));
+
+            Theme.StyleKpiStrip(tlpKpiCards, 100);
+            Theme.StyleKpiCard(pnlKpiAppt, lblKpiApptTitle, lblKpiApptValue, Theme.Primary, lblKpiApptIcon);
+            Theme.StyleKpiCard(pnlKpiRevenue, lblKpiRevTitle, lblKpiRevenueValue, Theme.Success, lblKpiRevIcon);
+            Theme.StyleKpiCard(pnlKpiSpec, lblKpiSpecTitle, lblKpiSpecValue, Theme.Info, lblKpiSpecIcon);
+            Theme.StyleKpiCard(pnlKpiAttend, lblKpiAttendTitle, lblKpiAttendValue, Theme.PrimaryHover, lblKpiAttendIcon);
+            var avgCard = (Panel)lblKpiAvgFeeValue.Parent;
+            Label avgIcon = avgCard.Controls.OfType<Label>().First(l => l.Text == "AVG");
+            Label avgTitle = avgCard.Controls.OfType<Label>().First(l => l.Text == "AVG FEE (COMPLETED)");
+            Theme.StyleKpiCard(avgCard, avgTitle, lblKpiAvgFeeValue, Theme.Warning, avgIcon);
+
+            tlpContent.BackColor = Theme.Background;
+            tlpContent.Padding = Padding.Empty;
+            pnlChartCanvas.Margin = new Padding(0, 0, Theme.S(this, 8), 0);
+            dgvReportBreakdown.Margin = new Padding(Theme.S(this, 8), 0, 0, 0);
+            pnlChartCanvas.BorderStyle = BorderStyle.None;
+            Theme.AddBorder(pnlChartCanvas);   // drawn after the chart's own Paint handler
+            Theme.StyleGrid(dgvReportBreakdown);
+            // Give the breakdown table enough room for its four columns; on small screens it gets half.
+            void SplitContent()
+            {
+                bool narrow = tlpContent.Width < Theme.S(this, 1250);
+                tlpContent.ColumnStyles[0].Width = narrow ? 48F : 54F;
+                tlpContent.ColumnStyles[1].Width = narrow ? 52F : 46F;
+            }
+            tlpContent.SizeChanged += (s, e) => SplitContent();
+            SplitContent();
+            Theme.UseCompactColumns(dgvReportBreakdown, colBrkAppts, colBrkCompleted, colBrkRevenue);
         }
 
         private void pnlChartCanvas_Resize(object sender, EventArgs e) => pnlChartCanvas.Invalidate();
@@ -328,7 +369,7 @@ namespace ClinicManagementSystem.Forms
                 {
                     DataGridViewRow row = dgvReportBreakdown.Rows[i];
                     row.DefaultCellStyle.Font = _headerRowFont ??= new Font(dgvReportBreakdown.Font, FontStyle.Bold);
-                    row.DefaultCellStyle.BackColor = Color.FromArgb(226, 240, 238);
+                    row.DefaultCellStyle.BackColor = Theme.ReadOnlyBg;
                     row.DefaultCellStyle.ForeColor = Slate;
                 }
             }
