@@ -444,14 +444,37 @@ namespace ClinicManagementSystem.UI
                     }
 
                     // The rest share what is left by weight, never below their header (the grid scrolls if it must).
-                    float total = shared.Sum(c => weights[c]);
-                    int remaining = avail;
-                    for (int i = 0; i < shared.Count; i++)
+                    // Columns whose share would be below their minimum are pinned at the minimum first,
+                    // then the others split what remains, so the total never overshoots the space.
+                    List<DataGridViewColumn> open = new List<DataGridViewColumn>(shared);
+                    int space = avail;
+                    bool pinned = true;
+                    while (pinned && open.Count > 0)
                     {
-                        DataGridViewColumn c = shared[i];
-                        int w = i == shared.Count - 1 ? remaining : (int)(avail * weights[c] / total);
-                        c.Width = Math.Max(headerMin(c), w);
-                        remaining -= c.Width;
+                        pinned = false;
+                        float total = open.Sum(c => weights[c]);
+                        foreach (DataGridViewColumn c in open.ToList())
+                        {
+                            if (space * weights[c] / total < headerMin(c))
+                            {
+                                c.Width = headerMin(c);
+                                space -= c.Width;
+                                open.Remove(c);
+                                pinned = true;
+                            }
+                        }
+                    }
+                    if (open.Count > 0)
+                    {
+                        float total = open.Sum(c => weights[c]);
+                        int remaining = space;
+                        for (int i = 0; i < open.Count; i++)
+                        {
+                            DataGridViewColumn c = open[i];
+                            int w = i == open.Count - 1 ? remaining : (int)(space * weights[c] / total);
+                            c.Width = Math.Max(headerMin(c), w);
+                            remaining -= c.Width;
+                        }
                     }
                 }
                 finally { busy = false; }
