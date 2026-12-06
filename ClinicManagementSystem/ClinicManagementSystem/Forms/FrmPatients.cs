@@ -51,7 +51,7 @@ namespace ClinicManagementSystem.Forms
             }
 
             PerfLog.Mark("Patients: ApplyTheme start");
-            ApplyTheme();
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, pnlForm);
             PerfLog.Mark("Patients: ApplyTheme done (ctor end)");
         }
 

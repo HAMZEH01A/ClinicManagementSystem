@@ -25,7 +25,7 @@ namespace ClinicManagementSystem.Forms
             InitializeComponent();
             PerfLog.Mark("Doctors: InitializeComponent done");
             PerfLog.Mark("Doctors: ApplyTheme start");
-            ApplyTheme();
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, pnlForm);
             PerfLog.Mark("Doctors: ApplyTheme done (ctor end)");
         }
 

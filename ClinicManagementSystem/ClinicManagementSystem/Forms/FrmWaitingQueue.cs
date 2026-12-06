@@ -56,7 +56,7 @@ namespace ClinicManagementSystem.Forms
                          ?.SetValue(pnlTicketPreview, true);
 
             PerfLog.Mark("Queue: ApplyTheme start");
-            ApplyTheme();
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, flpActions, tlpQueueKpis, pnlGridHost, pnlRight);
             PerfLog.Mark("Queue: ApplyTheme done (ctor end)");
         }
 

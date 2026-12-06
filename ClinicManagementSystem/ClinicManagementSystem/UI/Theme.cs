@@ -113,6 +113,40 @@ namespace ClinicManagementSystem.UI
                            ?.Invoke(c, new object[] { ControlStyles.ResizeRedraw, true });
         }
 
+        /// <summary>
+        /// Runs a styling pass with layout suspended on the given hosts (the form and its main panels),
+        /// then resumes them innermost-first with one real layout each, so the screen is arranged once
+        /// instead of after every property change.
+        /// </summary>
+        public static void BatchLayout(Action apply, params Control[] hosts)
+        {
+            foreach (Control h in hosts) h?.SuspendLayout();
+            try { apply(); }
+            finally
+            {
+                for (int i = hosts.Length - 1; i >= 0; i--) hosts[i]?.ResumeLayout(true);
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr region, uint flags);
+
+        /// <summary>
+        /// Freezes (false) or releases (true) all drawing of a control and everything inside it
+        /// (WM_SETREDRAW). While frozen the old picture stays on screen; on release the whole area
+        /// is repainted once, so a screen switch never shows half-drawn controls.
+        /// </summary>
+        public static void SetRedraw(Control c, bool on)
+        {
+            if (!c.IsHandleCreated) return;
+            SendMessage(c.Handle, 0x000B /* WM_SETREDRAW */, (IntPtr)(on ? 1 : 0), IntPtr.Zero);
+            if (on)
+                RedrawWindow(c.Handle, IntPtr.Zero, IntPtr.Zero,
+                    0x0001 | 0x0004 | 0x0080 | 0x0400);   // RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME
+        }
+
         /// <summary>Clips a control to a rounded rectangle, kept in sync with its size.</summary>
         public static void RoundCorners(Control c, int radius)
         {
@@ -689,18 +723,37 @@ namespace ClinicManagementSystem.UI
                 }
             }
 
+            // Everything the arrangement depends on; when none of it changed, a layout pass is skipped.
+            string Inputs()
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.Append(bar.ClientSize.Width).Append('x').Append(bar.ClientSize.Height)
+                  .Append('|').Append(title.Text).Append('|').Append(info?.Text);
+                foreach (ToolItem it in items)
+                {
+                    sb.Append('|').Append(it.Control.Visible ? '1' : '0');
+                    if (it.Control is Button) sb.Append(it.Control.Text);
+                }
+                return sb.ToString();
+            }
+
             bool busy = false;
+            string lastInputs = null;
             void DoLayout()
             {
                 if (busy || !bar.Visible) return;
+                string inputs = Inputs();
+                if (inputs == lastInputs) return;
 #if PERF_TRACE
                 var perf = System.Diagnostics.Stopwatch.StartNew();
-                try { DoLayoutCore(); } finally { PerfLog.Add("toolbar layout", perf.Elapsed.TotalMilliseconds); }
+                try { DoLayoutCore(inputs); } finally { PerfLog.Add("toolbar layout", perf.Elapsed.TotalMilliseconds); }
             }
-            void DoLayoutCore()
+            void DoLayoutCore(string inputs)
             {
 #endif
                 busy = true;
+                lastInputs = inputs;
+                bar.SuspendLayout();   // we place every child ourselves: no layout-engine pass per SetBounds
                 try
                 {
                     int gap = S(bar, 10);
@@ -736,7 +789,7 @@ namespace ClinicManagementSystem.UI
                     int height = rowTop + rowH + S(bar, 16);
                     if (bar.Height != height) bar.Height = height;
                 }
-                finally { busy = false; }
+                finally { bar.ResumeLayout(false); busy = false; }
             }
 
             bar.Layout += (s, e) => DoLayout();
@@ -768,10 +821,25 @@ namespace ClinicManagementSystem.UI
             // Multi-line inputs (notes) keep their designed height unless the card is short on space.
             var tallInputs = fields.OfType<TextBox>().Where(t => t.Multiline).ToDictionary(t => t, t => t.Height);
 
+            // Everything the arrangement depends on; when none of it changed, a layout pass is skipped.
+            string Inputs()
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.Append(card.ClientSize.Width).Append('x').Append(card.ClientSize.Height)
+                  .Append('@').Append(card.AutoScrollPosition.Y).Append('|');
+                foreach (Control f in fields) sb.Append(f.Visible ? '1' : '0');
+                foreach (Button b in buttons) sb.Append('|').Append(b.Visible ? '1' : '0').Append(b.Text);
+                foreach (Control t in trailing) if (t != null) sb.Append(t.Visible ? '1' : '0');
+                return sb.ToString();
+            }
+
             bool busy = false;
+            string lastInputs = null;
             void DoLayout()
             {
                 if (busy || !card.Visible) return;
+                string inputs = Inputs();
+                if (inputs == lastInputs) return;
 #if PERF_TRACE
                 var perf = System.Diagnostics.Stopwatch.StartNew();
                 try { DoLayoutCore(); } finally { PerfLog.Add("card layout", perf.Elapsed.TotalMilliseconds); }
@@ -780,13 +848,15 @@ namespace ClinicManagementSystem.UI
             {
 #endif
                 busy = true;
+                card.SuspendLayout();   // we place every child ourselves: no layout-engine pass per SetBounds
                 try
                 {
                     // Normal spacing first; if the content would need scrolling, lay it out again tighter.
                     int bottom = Place(dense: false);
                     if (bottom > card.ClientSize.Height) Place(dense: true);
                 }
-                finally { busy = false; }
+                finally { card.ResumeLayout(false); busy = false; }
+                lastInputs = Inputs();   // after placing (scroll position may have settled)
             }
 
             // Returns the bottom of the content (independent of the scroll position).

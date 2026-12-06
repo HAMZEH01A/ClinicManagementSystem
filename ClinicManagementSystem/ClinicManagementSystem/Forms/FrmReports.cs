@@ -42,7 +42,7 @@ namespace ClinicManagementSystem.Forms
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlChartCanvas, true);
             PerfLog.Mark("Reports: ApplyTheme start");
-            ApplyTheme();
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, tlpKpiCards, tlpContent);
             PerfLog.Mark("Reports: ApplyTheme done (ctor end)");
         }
 

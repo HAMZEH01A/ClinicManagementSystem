@@ -23,7 +23,7 @@ namespace ClinicManagementSystem.Forms
             {
                 if (e.CloseReason == CloseReason.UserClosing) Application.Exit();
             };
-            ApplyTheme();
+            Theme.BatchLayout(ApplyTheme, this, pnlBackground, pnlCard);
         }
 
         // ── Look only: centred white card on the light page background (no behaviour) ──

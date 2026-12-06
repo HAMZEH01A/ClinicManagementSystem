@@ -36,7 +36,7 @@ namespace ClinicManagementSystem.Forms
             PerfLog.Mark("Appointments: InitializeComponent done");
             CreateRollbackDemoCheckBox();
             PerfLog.Mark("Appointments: ApplyTheme start");
-            ApplyTheme();
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, pnlBooking);
             PerfLog.Mark("Appointments: ApplyTheme done (ctor end)");
         }
 

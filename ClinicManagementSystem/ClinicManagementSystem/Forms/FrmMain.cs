@@ -27,7 +27,21 @@ namespace ClinicManagementSystem.Forms
         {
             InitializeComponent();
             _currentUser = loggedInUser;
-            ApplyTheme();
+            Theme.BatchLayout(ApplyTheme, this, pnlSidebar, pnlHeader, pnlMainContainer, pnlDashboardHome, tlpDashKpis, tlpQuickActions);
+        }
+
+        /// <summary>
+        /// WS_EX_COMPOSITED: Windows paints this window and all its children together in one
+        /// off-screen pass, so child controls never appear one by one.
+        /// </summary>
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
+                return cp;
+            }
         }
 
         // ── Look only: sidebar, header and dashboard styling (no behaviour) ──
@@ -37,6 +51,8 @@ namespace ClinicManagementSystem.Forms
             MinimumSize = new Size(1200, 720);
             BackColor = Theme.Background;
             pnlMainContainer.BackColor = Theme.Background;
+            Theme.EnableDoubleBuffer(pnlMainContainer);   // content host: module screens paint off-screen first
+            Theme.EnableDoubleBuffer(pnlDashboardHome);
 
             // Sidebar
             pnlSidebar.BackColor = Theme.Sidebar;
@@ -331,26 +347,33 @@ namespace ClinicManagementSystem.Forms
             HighlightNavButton(navBtn);
             bool firstVisit = !pnlMainContainer.Controls.Contains(childForm);
 
-            // Only one screen visible at a time: hide the others (cached forms and the dashboard).
-            pnlMainContainer.SuspendLayout();
-            foreach (Control c in pnlMainContainer.Controls)
-                if (c != childForm) c.Visible = false;
-            if (firstVisit)
+            // Freeze drawing of the content area until the new screen is built, laid out and loaded:
+            // the previous screen stays on show meanwhile, then the new one appears in one paint.
+            Theme.SetRedraw(pnlMainContainer, false);
+            try
             {
-                childForm.TopLevel = false;
-                childForm.FormBorderStyle = FormBorderStyle.None;
-                childForm.Dock = DockStyle.Fill;
-                pnlMainContainer.Controls.Add(childForm);
-            }
-            _activeChildForm = childForm;
-            pnlMainContainer.Tag = childForm;
-            childForm.BringToFront();
-            pnlMainContainer.ResumeLayout(true);
+                // Only one screen visible at a time: hide the others (cached forms and the dashboard).
+                pnlMainContainer.SuspendLayout();
+                foreach (Control c in pnlMainContainer.Controls)
+                    if (c != childForm) c.Visible = false;
+                if (firstVisit)
+                {
+                    childForm.TopLevel = false;
+                    childForm.FormBorderStyle = FormBorderStyle.None;
+                    childForm.Dock = DockStyle.Fill;
+                    pnlMainContainer.Controls.Add(childForm);
+                }
+                _activeChildForm = childForm;
+                pnlMainContainer.Tag = childForm;
+                childForm.BringToFront();
+                pnlMainContainer.ResumeLayout(true);
 
-            PerfLog.Mark(firstVisit ? "Main: Show() start (runs Load)" : "Main: Show() start (cached)");
-            childForm.Show();
-            PerfLog.Mark("Main: Show() returned");
-            PerfLog.Flush("Main: during switch,");
+                PerfLog.Mark(firstVisit ? "Main: Show() start (runs Load)" : "Main: Show() start (cached)");
+                childForm.Show();
+                PerfLog.Mark("Main: Show() returned");
+                PerfLog.Flush("Main: during switch,");
+            }
+            finally { Theme.SetRedraw(pnlMainContainer, true); }
 
             // Cached screen: it is already drawn; reload its data right after it appears.
             if (!firstVisit && childForm is IModuleScreen screen)
@@ -383,6 +406,7 @@ namespace ClinicManagementSystem.Forms
         private void ShowDashboardHome()
         {
             // Cached module screens stay in the panel, hidden; only the dashboard is shown.
+            Theme.SetRedraw(pnlMainContainer, false);
             pnlMainContainer.SuspendLayout();
             if (!pnlMainContainer.Controls.Contains(pnlDashboardHome))
                 pnlMainContainer.Controls.Add(pnlDashboardHome);
@@ -393,6 +417,7 @@ namespace ClinicManagementSystem.Forms
             pnlDashboardHome.Visible = true;
             pnlDashboardHome.BringToFront();
             pnlMainContainer.ResumeLayout(true);
+            Theme.SetRedraw(pnlMainContainer, true);
 
             HighlightNavButton(btnNavDashboard);
             _ = LoadDashboardAsync();   // refresh live KPIs and today's table every time the dashboard is shown
