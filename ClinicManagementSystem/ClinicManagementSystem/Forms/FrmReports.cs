@@ -34,16 +34,12 @@ namespace ClinicManagementSystem.Forms
 
         public FrmReports()
         {
-            PerfLog.Mark("Reports: ctor start");
             InitializeComponent();
-            PerfLog.Mark("Reports: InitializeComponent done");
             CreateAverageFeeKpiCard();
             FormClosed += (s, e) => _headerRowFont?.Dispose();
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlChartCanvas, true);
-            PerfLog.Mark("Reports: ApplyTheme start");
             Theme.BatchLayout(ApplyTheme, this, pnlTop, tlpKpiCards, tlpContent);
-            PerfLog.Mark("Reports: ApplyTheme done (ctor end)");
         }
 
         // ── Look only: toolbar, KPI cards, chart frame and grid (no behaviour) ──
@@ -135,7 +131,6 @@ namespace ClinicManagementSystem.Forms
             }
 
             _loading = true;
-            PerfLog.Mark("Reports: data load start");
             btnGenerateReport.Enabled = false;
             btnExport.Enabled = false;
             UseWaitCursor = true;
@@ -281,7 +276,6 @@ namespace ClinicManagementSystem.Forms
                 btnGenerateReport.Enabled = true;
                 btnExport.Enabled = _report != null;
                 UseWaitCursor = false;
-                PerfLog.Mark("Reports: data load end (queries + DataSet + bind)");
             }
         }
 

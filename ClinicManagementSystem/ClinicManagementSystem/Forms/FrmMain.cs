@@ -330,10 +330,6 @@ namespace ClinicManagementSystem.Forms
 
         private void OpenChildForm(Form childForm, Button navBtn)
         {
-            PerfLog.Mark("Main: form constructed, switching");
-#if PERF_TRACE
-            HookFirstPaint(childForm);
-#endif
             HighlightNavButton(navBtn);
             bool firstVisit = !pnlMainContainer.Controls.Contains(childForm);
 
@@ -358,10 +354,7 @@ namespace ClinicManagementSystem.Forms
                 childForm.BringToFront();
                 pnlMainContainer.ResumeLayout(true);
 
-                PerfLog.Mark(firstVisit ? "Main: Show() start (runs Load)" : "Main: Show() start (cached)");
                 childForm.Show();
-                PerfLog.Mark("Main: Show() returned");
-                PerfLog.Flush("Main: during switch,");
             }
             finally { Theme.SetRedraw(pnlMainContainer, true); }
 
@@ -370,28 +363,6 @@ namespace ClinicManagementSystem.Forms
                 BeginInvoke(new Action(() => { if (!childForm.IsDisposed && childForm.Visible) screen.RefreshData(); }));
         }
 
-#if PERF_TRACE
-        // Measurement only: when the new screen first paints, and when all queued messages are done.
-        private static void HookFirstPaint(Form f)
-        {
-            bool formPainted = false, gridPainted = false;
-            f.Paint += (s, e) => { if (!formPainted) { formPainted = true; PerfLog.Mark("Main: first paint (form)"); } };
-            foreach (DataGridView g in Descendants(f).OfType<DataGridView>())
-                g.Paint += (s, e) => { if (!gridPainted) { gridPainted = true; PerfLog.Mark("Main: first paint (grid)"); } };
-            EventHandler idle = null;
-            idle = (s, e) => { Application.Idle -= idle; PerfLog.Mark("Main: idle (screen settled)"); };
-            Application.Idle += idle;
-        }
-
-        private static IEnumerable<Control> Descendants(Control root)
-        {
-            foreach (Control c in root.Controls)
-            {
-                yield return c;
-                foreach (Control d in Descendants(c)) yield return d;
-            }
-        }
-#endif
 
         private void ShowDashboardHome()
         {
@@ -608,32 +579,27 @@ namespace ClinicManagementSystem.Forms
         private void btnNavDoctors_Click(object sender, EventArgs e)
         {
             if (!EnsureAdmin("Doctors management")) return;
-            PerfLog.Mark("CLICK Doctors");
             ShowModule("Doctors", () => new FrmDoctors(), btnNavDoctors);
         }
 
         private void btnNavPatients_Click(object sender, EventArgs e)
         {
-            PerfLog.Mark("CLICK Patients");
             ShowModule("Patients", () => new FrmPatients(_currentUser), btnNavPatients);
         }
 
         private void btnNavAppointments_Click(object sender, EventArgs e)
         {
-            PerfLog.Mark("CLICK Appointments");
             ShowModule("Appointments", () => new FrmAppointments(), btnNavAppointments);
         }
 
         private void btnNavQueue_Click(object sender, EventArgs e)
         {
-            PerfLog.Mark("CLICK Queue");
             ShowModule("Queue", () => new FrmWaitingQueue(_currentUser), btnNavQueue);
         }
 
         private void btnNavReports_Click(object sender, EventArgs e)
         {
             if (!EnsureAdmin("Reports & Statistics")) return;
-            PerfLog.Mark("CLICK Reports");
             ShowModule("Reports", () => new FrmReports(), btnNavReports);
         }
 

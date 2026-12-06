@@ -31,13 +31,9 @@ namespace ClinicManagementSystem.Forms
 
         public FrmAppointments()
         {
-            PerfLog.Mark("Appointments: ctor start");
             InitializeComponent();
-            PerfLog.Mark("Appointments: InitializeComponent done");
             CreateRollbackDemoCheckBox();
-            PerfLog.Mark("Appointments: ApplyTheme start");
             Theme.BatchLayout(ApplyTheme, this, pnlTop, pnlBooking);
-            PerfLog.Mark("Appointments: ApplyTheme done (ctor end)");
         }
 
         // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
@@ -149,7 +145,6 @@ namespace ClinicManagementSystem.Forms
         // ── Connected Access: SqlDataReader for populating ComboBox lookups ───
         private void LoadLookups()
         {
-            PerfLog.Mark("Appointments: lookups (patients/doctors combos) start");
             try
             {
                 using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
@@ -230,7 +225,6 @@ namespace ClinicManagementSystem.Forms
             string status = cmbFilterStatus.SelectedIndex > 0 ? cmbFilterStatus.SelectedItem.ToString() : null;
             DateTime? date = chkFilterDate.Checked ? dtpFilterDate.Value.Date : (DateTime?)null;
 
-            PerfLog.Mark("Appointments: data load start");
             lblCount.Text = "Loading...";
             UseWaitCursor = true;
             Theme.SetGridLoading(dgvAppointments, true);
@@ -275,7 +269,6 @@ namespace ClinicManagementSystem.Forms
                 });
                 if (IsDisposed || version != _loadAppointmentsVersion) return;   // a newer load already started
                 _appointmentsTable = loaded;
-                PerfLog.Mark("Appointments: query + Fill done (binding next)");
 
                 _bindingSource = new BindingSource();
                 _bindingSource.DataSource = _appointmentsTable;
@@ -313,7 +306,6 @@ namespace ClinicManagementSystem.Forms
                     UseWaitCursor = false;
                     Theme.SetGridLoading(dgvAppointments, false);
                 }
-                PerfLog.Mark("Appointments: data load end (query + Fill + bind)");
             }
         }
 

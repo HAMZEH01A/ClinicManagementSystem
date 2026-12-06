@@ -457,9 +457,6 @@ namespace ClinicManagementSystem.UI
             {
                 if (busy || g.Columns.Count == 0) return;
                 busy = true;
-#if PERF_TRACE
-                var perf = System.Diagnostics.Stopwatch.StartNew();
-#endif
                 try
                 {
                     int avail = g.ClientSize.Width - (g.RowHeadersVisible ? g.RowHeadersWidth : 0) - S(g, 3);
@@ -517,9 +514,6 @@ namespace ClinicManagementSystem.UI
                 finally
                 {
                     busy = false;
-#if PERF_TRACE
-                    PerfLog.Add("grid column fit", perf.Elapsed.TotalMilliseconds);
-#endif
                 }
             }
             g.DataBindingComplete += (s, e) => Fit();
@@ -809,13 +803,6 @@ namespace ClinicManagementSystem.UI
                 if (busy || !bar.Visible) return;
                 string inputs = Inputs();
                 if (inputs == lastInputs) return;
-#if PERF_TRACE
-                var perf = System.Diagnostics.Stopwatch.StartNew();
-                try { DoLayoutCore(inputs); } finally { PerfLog.Add("toolbar layout", perf.Elapsed.TotalMilliseconds); }
-            }
-            void DoLayoutCore(string inputs)
-            {
-#endif
                 busy = true;
                 lastInputs = inputs;
                 bar.SuspendLayout();   // we place every child ourselves: no layout-engine pass per SetBounds
@@ -905,13 +892,6 @@ namespace ClinicManagementSystem.UI
                 if (busy || !card.Visible) return;
                 string inputs = Inputs();
                 if (inputs == lastInputs) return;
-#if PERF_TRACE
-                var perf = System.Diagnostics.Stopwatch.StartNew();
-                try { DoLayoutCore(); } finally { PerfLog.Add("card layout", perf.Elapsed.TotalMilliseconds); }
-            }
-            void DoLayoutCore()
-            {
-#endif
                 busy = true;
                 card.SuspendLayout();   // we place every child ourselves: no layout-engine pass per SetBounds
                 try

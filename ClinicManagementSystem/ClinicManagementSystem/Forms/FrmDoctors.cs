@@ -21,12 +21,8 @@ namespace ClinicManagementSystem.Forms
 
         public FrmDoctors()
         {
-            PerfLog.Mark("Doctors: ctor start");
             InitializeComponent();
-            PerfLog.Mark("Doctors: InitializeComponent done");
-            PerfLog.Mark("Doctors: ApplyTheme start");
             Theme.BatchLayout(ApplyTheme, this, pnlTop, pnlForm);
-            PerfLog.Mark("Doctors: ApplyTheme done (ctor end)");
         }
 
         // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
@@ -99,7 +95,6 @@ namespace ClinicManagementSystem.Forms
         private async void LoadDoctors()
         {
             int version = ++_loadDoctorsVersion;
-            PerfLog.Mark("Doctors: data load start");
             SetLoading(true, "Loading doctors...");
 
             string keyword = txtSearch.Text.Trim();
@@ -140,7 +135,6 @@ namespace ClinicManagementSystem.Forms
                 });
                 if (IsDisposed || version != _loadDoctorsVersion) return;   // a newer load already started
                 _doctorsTable = loaded;
-                PerfLog.Mark("Doctors: query + Fill done (binding next)");
 
                 _bindingSource = new BindingSource();
                 _bindingSource.DataSource = _doctorsTable;
@@ -162,7 +156,6 @@ namespace ClinicManagementSystem.Forms
             finally
             {
                 if (version == _loadDoctorsVersion && !IsDisposed) SetLoading(false);
-                PerfLog.Mark("Doctors: data load end (query + Fill + bind)");
             }
         }
 
