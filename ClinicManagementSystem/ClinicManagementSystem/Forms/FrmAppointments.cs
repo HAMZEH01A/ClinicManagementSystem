@@ -60,6 +60,7 @@ namespace ClinicManagementSystem.Forms
                 Theme.Item(btnCancelSelected), Theme.Item(btnRefresh));
 
             Theme.StyleGrid(dgvAppointments);
+            Theme.AttachGridMessage(dgvAppointments, "No appointments found");
             Theme.AttachStatusPills(dgvAppointments, colStatus.Name);
             colPatientName.FillWeight = 130; colDoctorName.FillWeight = 130; colSpecialty.FillWeight = 100;
             Action refitColumns = Theme.UseCompactColumns(dgvAppointments, colApptID, colDate, colTimeSlot, colStatus, colFee);
@@ -220,8 +221,11 @@ namespace ClinicManagementSystem.Forms
         }
 
         // ── Disconnected Access (SqlDataAdapter + DataTable + BindingSource) ──
-        private void LoadAppointments()
+        private int _loadAppointmentsVersion;   // newest load wins (fast typing in Search)
+
+        private async void LoadAppointments()
         {
+            int version = ++_loadAppointmentsVersion;
             string keyword = txtSearch.Text.Trim();
             string status = cmbFilterStatus.SelectedIndex > 0 ? cmbFilterStatus.SelectedItem.ToString() : null;
             DateTime? date = chkFilterDate.Checked ? dtpFilterDate.Value.Date : (DateTime?)null;
@@ -229,6 +233,7 @@ namespace ClinicManagementSystem.Forms
             PerfLog.Mark("Appointments: data load start");
             lblCount.Text = "Loading...";
             UseWaitCursor = true;
+            Theme.SetGridLoading(dgvAppointments, true);
 
             string query = @"
                 SELECT a.AppointmentId,
@@ -250,19 +255,26 @@ namespace ClinicManagementSystem.Forms
 
             try
             {
-                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
-                using var cmd = new SqlCommand(query, conn);
+                // Query + Fill on a worker thread (same SQL and parameters); binding stays on the UI thread.
+                DataTable loaded = await Task.Run(() =>
+                {
+                    using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                    using var cmd = new SqlCommand(query, conn);
 
-                cmd.Parameters.Add("@kw", SqlDbType.NVarChar, 200).Value =
-                    string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword.Trim()}%";
-                cmd.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value =
-                    string.IsNullOrWhiteSpace(status) ? (object)DBNull.Value : status;
-                cmd.Parameters.Add("@date", SqlDbType.Date).Value =
-                    date.HasValue ? (object)date.Value.Date : DBNull.Value;
+                    cmd.Parameters.Add("@kw", SqlDbType.NVarChar, 200).Value =
+                        string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword.Trim()}%";
+                    cmd.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value =
+                        string.IsNullOrWhiteSpace(status) ? (object)DBNull.Value : status;
+                    cmd.Parameters.Add("@date", SqlDbType.Date).Value =
+                        date.HasValue ? (object)date.Value.Date : DBNull.Value;
 
-                using var adapter = new SqlDataAdapter(cmd);
-                _appointmentsTable = new DataTable();
-                adapter.Fill(_appointmentsTable);
+                    using var adapter = new SqlDataAdapter(cmd);
+                    var table = new DataTable();
+                    adapter.Fill(table);
+                    return table;
+                });
+                if (IsDisposed || version != _loadAppointmentsVersion) return;   // a newer load already started
+                _appointmentsTable = loaded;
                 PerfLog.Mark("Appointments: query + Fill done (binding next)");
 
                 _bindingSource = new BindingSource();
@@ -296,7 +308,11 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                UseWaitCursor = false;
+                if (version == _loadAppointmentsVersion && !IsDisposed)
+                {
+                    UseWaitCursor = false;
+                    Theme.SetGridLoading(dgvAppointments, false);
+                }
                 PerfLog.Mark("Appointments: data load end (query + Fill + bind)");
             }
         }

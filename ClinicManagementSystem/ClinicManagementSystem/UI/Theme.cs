@@ -532,6 +532,71 @@ namespace ClinicManagementSystem.UI
             return Fit;
         }
 
+        // ── Grid empty / loading message ─────────────────────────────────────
+        private sealed class GridMessage
+        {
+            public Label Label;
+            public string EmptyText;
+            public bool Loading;
+            public bool LoadedOnce;
+        }
+        private static readonly Dictionary<DataGridView, GridMessage> GridMessages = new Dictionary<DataGridView, GridMessage>();
+
+        /// <summary>
+        /// A small centred note inside the grid: "Loading…" while a load runs and the grid is empty,
+        /// <paramref name="emptyText"/> when a finished load returned no rows, hidden when rows exist.
+        /// </summary>
+        public static void AttachGridMessage(DataGridView g, string emptyText = "No records found")
+        {
+            var gm = new GridMessage
+            {
+                EmptyText = emptyText,
+                Label = new Label
+                {
+                    AutoSize = true,
+                    Font = Body,
+                    ForeColor = TextMuted,
+                    BackColor = g.BackgroundColor,
+                    Visible = false
+                }
+            };
+            g.Controls.Add(gm.Label);
+            GridMessages[g] = gm;
+            g.RowsAdded += (s, e) => UpdateGridMessage(g);
+            g.RowsRemoved += (s, e) => UpdateGridMessage(g);
+            g.DataBindingComplete += (s, e) => UpdateGridMessage(g);
+            g.SizeChanged += (s, e) => UpdateGridMessage(g);
+            g.Disposed += (s, e) => GridMessages.Remove(g);
+        }
+
+        /// <summary>Tells the grid's message whether a load is in progress.</summary>
+        public static void SetGridLoading(DataGridView g, bool loading)
+        {
+            if (!GridMessages.TryGetValue(g, out GridMessage gm)) return;
+            gm.Loading = loading;
+            if (!loading) gm.LoadedOnce = true;
+            UpdateGridMessage(g);
+        }
+
+        private static void UpdateGridMessage(DataGridView g)
+        {
+            if (!GridMessages.TryGetValue(g, out GridMessage gm)) return;
+            string text = null;
+            if (g.Rows.Count == 0)
+            {
+                if (gm.Loading) text = "Loading…";
+                else if (gm.LoadedOnce || g.DataSource != null) text = gm.EmptyText;
+            }
+            if (text == null) { gm.Label.Visible = false; return; }
+
+            gm.Label.Text = text;
+            int top = g.ColumnHeadersVisible ? g.ColumnHeadersHeight : 0;
+            gm.Label.Location = new Point(Math.Max(0, (g.ClientSize.Width - gm.Label.Width) / 2),
+                                          top + Math.Max(0, (g.ClientSize.Height - top - gm.Label.Height) / 2));
+            gm.Label.Visible = true;
+            gm.Label.BringToFront();
+        }
+
         /// <summary>Draws the given status column as small coloured pills. Display only: the cell value is untouched.</summary>
         public static void AttachStatusPills(DataGridView g, string columnName)
         {

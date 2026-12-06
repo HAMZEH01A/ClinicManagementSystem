@@ -48,6 +48,7 @@ namespace ClinicManagementSystem.Forms
                 Theme.Item(btnClearSearch), Theme.Item(btnNew), Theme.Item(btnRefresh));
 
             Theme.StyleGrid(dgvDoctors);
+            Theme.AttachGridMessage(dgvDoctors, "No doctors found");
             // Short columns fit their content; the text-heavy ones share the remaining width.
             colName.FillWeight = 130; colSpecialty.FillWeight = 100; colEmail.FillWeight = 150; colDays.FillWeight = 120;
             Theme.UseCompactColumns(dgvDoctors, colPhone, colFee);
@@ -72,7 +73,11 @@ namespace ClinicManagementSystem.Forms
             if (DesignMode) return;
 
             ConfigureGridColumns();
+            // Fill the lookups without the filter's change handler, which would load the list a
+            // second time (the explicit LoadDoctors() below is the one first load).
+            cmbFilterSpecialty.SelectedIndexChanged -= cmbFilterSpecialty_SelectedIndexChanged;
             LoadSpecialtiesLookup();
+            cmbFilterSpecialty.SelectedIndexChanged += cmbFilterSpecialty_SelectedIndexChanged;
             LoadDoctors();
         }
 
@@ -89,8 +94,11 @@ namespace ClinicManagementSystem.Forms
         }
 
         // ── Disconnected Data Access (SqlDataAdapter + DataTable + BindingSource) ──
-        private void LoadDoctors()
+        private int _loadDoctorsVersion;   // newest load wins (fast typing in Search)
+
+        private async void LoadDoctors()
         {
+            int version = ++_loadDoctorsVersion;
             PerfLog.Mark("Doctors: data load start");
             SetLoading(true, "Loading doctors...");
 
@@ -114,17 +122,24 @@ namespace ClinicManagementSystem.Forms
 
             try
             {
-                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
-                using var cmd = new SqlCommand(query, conn);
+                // Query + Fill on a worker thread (same SQL and parameters); binding stays on the UI thread.
+                DataTable loaded = await Task.Run(() =>
+                {
+                    using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                    using var cmd = new SqlCommand(query, conn);
 
-                cmd.Parameters.Add("@keyword", SqlDbType.NVarChar, 200).Value =
-                    string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%";
-                cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value =
-                    string.IsNullOrWhiteSpace(specialty) ? (object)DBNull.Value : specialty;
+                    cmd.Parameters.Add("@keyword", SqlDbType.NVarChar, 200).Value =
+                        string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%";
+                    cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value =
+                        string.IsNullOrWhiteSpace(specialty) ? (object)DBNull.Value : specialty;
 
-                using var adapter = new SqlDataAdapter(cmd);
-                _doctorsTable = new DataTable();
-                adapter.Fill(_doctorsTable);
+                    using var adapter = new SqlDataAdapter(cmd);
+                    var table = new DataTable();
+                    adapter.Fill(table);
+                    return table;
+                });
+                if (IsDisposed || version != _loadDoctorsVersion) return;   // a newer load already started
+                _doctorsTable = loaded;
                 PerfLog.Mark("Doctors: query + Fill done (binding next)");
 
                 _bindingSource = new BindingSource();
@@ -146,7 +161,7 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                SetLoading(false);
+                if (version == _loadDoctorsVersion && !IsDisposed) SetLoading(false);
                 PerfLog.Mark("Doctors: data load end (query + Fill + bind)");
             }
         }
@@ -520,6 +535,7 @@ namespace ClinicManagementSystem.Forms
 
         private void SetLoading(bool isLoading, string status = "")
         {
+            Theme.SetGridLoading(dgvDoctors, isLoading);
             progressBar.Visible = isLoading;
             lblLoadingStatus.Visible = isLoading;
             lblLoadingStatus.Text = status;

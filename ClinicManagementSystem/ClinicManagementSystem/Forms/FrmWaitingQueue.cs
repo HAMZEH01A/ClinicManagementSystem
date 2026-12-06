@@ -96,6 +96,7 @@ namespace ClinicManagementSystem.Forms
             pnlGridHost.BackColor = Theme.Background;
             pnlGridHost.Padding = new Padding(0, 0, Theme.S(this, 16), 0);
             Theme.StyleGrid(dgvWaitingQueue);
+            Theme.AttachGridMessage(dgvWaitingQueue, "No patients in today's queue");
             Theme.AttachStatusPills(dgvWaitingQueue, colQueueStatus.Name);
             Theme.UseCompactColumns(dgvWaitingQueue, colTicket, colArrivalTime, colEstWait, colQueueStatus);
 
@@ -123,6 +124,7 @@ namespace ClinicManagementSystem.Forms
             PerfLog.Mark("Queue: data load start");
             int? keepId = selectAppointmentId ?? SelectedAppointment?.AppointmentID;
             UseWaitCursor = true;
+            Theme.SetGridLoading(dgvWaitingQueue, true);
             try
             {
                 Task<List<Appointment>> queueTask = _dal.GetTodayQueueAsync();
@@ -142,7 +144,11 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                if (!IsDisposed) UseWaitCursor = false;
+                if (!IsDisposed)
+                {
+                    UseWaitCursor = false;
+                    Theme.SetGridLoading(dgvWaitingQueue, false);
+                }
                 PerfLog.Mark("Queue: data load end (query + bind)");
             }
         }

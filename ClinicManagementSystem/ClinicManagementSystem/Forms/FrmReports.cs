@@ -79,6 +79,7 @@ namespace ClinicManagementSystem.Forms
             pnlChartCanvas.BorderStyle = BorderStyle.None;
             Theme.AddBorder(pnlChartCanvas);   // drawn after the chart's own Paint handler
             Theme.StyleGrid(dgvReportBreakdown);
+            Theme.AttachGridMessage(dgvReportBreakdown, "No appointments in this date range");
             // Give the breakdown table enough room for its four columns; on small screens it gets half.
             void SplitContent()
             {
