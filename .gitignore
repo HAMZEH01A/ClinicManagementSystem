@@ -29,3 +29,7 @@ diff.txt
 
 # UI upgrade screenshots (local review only)
 ui-screenshots/
+
+# Personal study notes (kept locally, not in the repo)
+DISCUSSION_NOTES.md
+Discussion_Code_Guide.md
