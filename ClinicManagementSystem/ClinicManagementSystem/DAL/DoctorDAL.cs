@@ -196,7 +196,7 @@ namespace ClinicManagementSystem.DAL
                 foreach (DataRow row in dt.Rows)
                     list.Add(row[0].ToString());
             }
-            catch { /* non-critical */ }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[DoctorDAL] specialties lookup failed (non-critical): " + ex.Message); }
             return list;
         }
 

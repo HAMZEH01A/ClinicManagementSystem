@@ -139,8 +139,11 @@ namespace ClinicManagementSystem.DAL
         ///   Command 1: INSERT INTO Appointments ... OUTPUT INSERTED.AppointmentId
         ///   Command 2: INSERT INTO ClinicAuditLog
         /// Calls tx.Commit() on success, tx.Rollback() on any SqlException/Exception.
+        /// simulateAuditFailure (admin demo only): sends NULL into the NOT NULL column
+        /// ClinicAuditLog.AppointmentId, so Command 2 fails with a real SqlException (error 515)
+        /// after Command 1 succeeded, and the whole transaction is rolled back.
         /// </summary>
-        public int Insert(Appointment appt, string performedBy = "System")
+        public int Insert(Appointment appt, string performedBy = "System", bool simulateAuditFailure = false)
         {
             using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
             {
@@ -193,7 +196,9 @@ namespace ClinicManagementSystem.DAL
 
                         using (var cmd2 = new SqlCommand(auditSql, conn, tx))
                         {
-                            cmd2.Parameters.Add("@appId", SqlDbType.Int).Value = newId;
+                            // Demo: NULL violates "AppointmentId INT NOT NULL" -> real SqlException 515
+                            cmd2.Parameters.Add("@appId", SqlDbType.Int).Value =
+                                simulateAuditFailure ? (object)DBNull.Value : newId;
                             cmd2.Parameters.Add("@action", SqlDbType.NVarChar, 100).Value = "Appointment Booked";
                             cmd2.Parameters.Add("@user", SqlDbType.NVarChar, 50).Value = performedBy;
                             cmd2.ExecuteNonQuery();
@@ -204,12 +209,14 @@ namespace ClinicManagementSystem.DAL
                     }
                     catch (SqlException ex)
                     {
-                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        try { tx.Rollback(); }
+                        catch (Exception rbEx) { System.Diagnostics.Debug.WriteLine("[Tx] rollback skipped (connection already broken, SQL Server rolls back automatically): " + rbEx.Message); }
                         throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
                     }
                     catch (Exception)
                     {
-                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        try { tx.Rollback(); }
+                        catch (Exception rbEx) { System.Diagnostics.Debug.WriteLine("[Tx] rollback skipped (connection already broken, SQL Server rolls back automatically): " + rbEx.Message); }
                         throw;
                     }
                 }
@@ -324,12 +331,14 @@ namespace ClinicManagementSystem.DAL
                     }
                     catch (SqlException ex)
                     {
-                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        try { tx.Rollback(); }
+                        catch (Exception rbEx) { System.Diagnostics.Debug.WriteLine("[Tx] rollback skipped (connection already broken, SQL Server rolls back automatically): " + rbEx.Message); }
                         throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
                     }
                     catch (Exception)
                     {
-                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        try { tx.Rollback(); }
+                        catch (Exception rbEx) { System.Diagnostics.Debug.WriteLine("[Tx] rollback skipped (connection already broken, SQL Server rolls back automatically): " + rbEx.Message); }
                         throw;
                     }
                 }
@@ -385,12 +394,14 @@ namespace ClinicManagementSystem.DAL
                     }
                     catch (SqlException ex)
                     {
-                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        try { tx.Rollback(); }
+                        catch (Exception rbEx) { System.Diagnostics.Debug.WriteLine("[Tx] rollback skipped (connection already broken, SQL Server rolls back automatically): " + rbEx.Message); }
                         throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
                     }
                     catch (Exception)
                     {
-                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        try { tx.Rollback(); }
+                        catch (Exception rbEx) { System.Diagnostics.Debug.WriteLine("[Tx] rollback skipped (connection already broken, SQL Server rolls back automatically): " + rbEx.Message); }
                         throw;
                     }
                 }
@@ -435,12 +446,14 @@ namespace ClinicManagementSystem.DAL
                     }
                     catch (SqlException ex)
                     {
-                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        try { tx.Rollback(); }
+                        catch (Exception rbEx) { System.Diagnostics.Debug.WriteLine("[Tx] rollback skipped (connection already broken, SQL Server rolls back automatically): " + rbEx.Message); }
                         throw new Exception(DatabaseHelper.TranslateSqlException(ex), ex);
                     }
                     catch (Exception)
                     {
-                        try { tx.Rollback(); } catch { /* connection already broken: SQL Server rolls back automatically; the original error is rethrown below */ }
+                        try { tx.Rollback(); }
+                        catch (Exception rbEx) { System.Diagnostics.Debug.WriteLine("[Tx] rollback skipped (connection already broken, SQL Server rolls back automatically): " + rbEx.Message); }
                         throw;
                     }
                 }

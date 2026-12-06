@@ -25,9 +25,30 @@ namespace ClinicManagementSystem.Forms
         private bool _suppressFilterEvents = false;
         private bool _isSelecting = false;
 
+        // Admin-only demo switch: makes the audit-log insert fail so the examiner can see tx.Rollback().
+        private CheckBox chkSimulateAuditFailure;
+
         public FrmAppointments()
         {
             InitializeComponent();
+            CreateRollbackDemoCheckBox();
+        }
+
+        // Created in code (not in the Designer), placed under the booking buttons.
+        private void CreateRollbackDemoCheckBox()
+        {
+            chkSimulateAuditFailure = new CheckBox
+            {
+                Text      = "Demo: simulate audit-log failure (tests Rollback)",
+                Font      = new Font("Segoe UI", 8.5F),
+                ForeColor = Color.FromArgb(192, 57, 43),
+                Location  = new Point(btnConfirmBooking.Left, btnConfirmBooking.Bottom + 10),
+                Size      = new Size(285, 36),
+                Checked   = false,
+                Visible   = FrmLogin.CurrentUser?.IsAdmin == true,
+                TabIndex  = 9
+            };
+            pnlBooking.Controls.Add(chkSimulateAuditFailure);
         }
 
         private void FrmAppointments_Load(object sender, EventArgs e)
@@ -494,7 +515,21 @@ namespace ClinicManagementSystem.Forms
                 if (isNew)
                 {
                     // Executes inside a multi-step SqlTransaction with ClinicAuditLog
-                    int newId = _dal.Insert(appt, currentUser);
+                    bool simulateFailure = chkSimulateAuditFailure.Visible && chkSimulateAuditFailure.Checked;
+                    int newId;
+                    try
+                    {
+                        newId = _dal.Insert(appt, currentUser, simulateFailure);
+                    }
+                    catch (Exception ex) when (simulateFailure && ex.InnerException is SqlException sqlEx)
+                    {
+                        // The DAL already called tx.Rollback(): the appointment row from Command 1 is undone.
+                        MessageBox.Show("Audit log insert failed, so the transaction was rolled back. " +
+                                        "The appointment was NOT saved.\n\nSQL Server error " + sqlEx.Number + ": " + sqlEx.Message,
+                            "Transaction Rolled Back", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        LoadAppointments();   // grid shows no new row
+                        return;
+                    }
                     if (newId == 0)
                     {
                         MessageBox.Show("That slot was just taken by another booking. Please choose a different time.",

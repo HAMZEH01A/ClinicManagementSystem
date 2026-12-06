@@ -317,7 +317,14 @@ namespace ClinicManagementSystem.Forms
                     cmd.Parameters.Add("@address", SqlDbType.NVarChar, 200).Value = address;
                     cmd.Parameters.Add("@notes", SqlDbType.NVarChar, 500).Value = (object)notes ?? DBNull.Value;
                     cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingPatientId;
-                    cmd.ExecuteNonQuery();
+                    int rows = cmd.ExecuteNonQuery();   // number of affected rows
+                    if (rows == 0)
+                    {
+                        MessageBox.Show("This record no longer exists. The list will be refreshed.",
+                            "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        LoadPatients();
+                        return;
+                    }
 
                     MessageBox.Show("Patient record updated successfully!", "Success",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -381,13 +388,20 @@ namespace ClinicManagementSystem.Forms
             SetLoading(true, "Updating medical notes...");
             try
             {
-                DatabaseHelper.ExecuteNonQuery(
+                int rows = DatabaseHelper.ExecuteNonQuery(
                     "UPDATE Patients SET MedicalHistory = @notes WHERE PatientId = @id;",
                     cmd =>
                     {
                         cmd.Parameters.Add("@notes", SqlDbType.NVarChar, 500).Value = (object)notes ?? DBNull.Value;
                         cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingPatientId;
                     });
+                if (rows == 0)
+                {
+                    MessageBox.Show("This record no longer exists. The list will be refreshed.",
+                        "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    LoadPatients();
+                    return;
+                }
 
                 MessageBox.Show("Medical notes updated successfully!", "Success",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -433,7 +447,14 @@ namespace ClinicManagementSystem.Forms
                 string deleteSql = "DELETE FROM Patients WHERE PatientId = @id;";
                 using var cmd = new SqlCommand(deleteSql, conn);
                 cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingPatientId;
-                cmd.ExecuteNonQuery();
+                int rows = cmd.ExecuteNonQuery();   // number of affected rows
+                if (rows == 0)
+                {
+                    MessageBox.Show("This record no longer exists. The list will be refreshed.",
+                        "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    LoadPatients();
+                    return;
+                }
 
                 MessageBox.Show("Patient record deleted successfully.", "Deleted",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);

@@ -34,10 +34,13 @@ namespace ClinicManagementSystem.Forms
         private DateTime _reportFrom, _reportTo;
         private bool _loading = false;
         private Font _headerRowFont;   // created once, disposed with the form
+        private DataSet _reportData;   // disconnected container of the report's DataTables
+        private Label lblKpiAvgFeeValue;   // 5th KPI card, created in code
 
         public FrmReports()
         {
             InitializeComponent();
+            CreateAverageFeeKpiCard();
             FormClosed += (s, e) => _headerRowFont?.Dispose();
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlChartCanvas, true);
@@ -137,7 +140,26 @@ namespace ClinicManagementSystem.Forms
                         _report.Summary.RevenueEgp = Convert.ToDecimal(cmdRev.ExecuteScalar());
                     }
 
-                    // 2. Disconnected Access: SqlDataAdapter + DataTable + BindingSource for tabular records
+                    // AVG: average consultation fee of completed visits (returns NULL when there are none)
+                    string kpiAvgSql = @"
+                        SELECT AVG(CAST(d.ConsultationFee AS DECIMAL(10,2)))
+                        FROM   Appointments a
+                        JOIN   Doctors d ON d.DoctorId = a.DoctorId
+                        WHERE  a.Status = 'Completed' AND a.AppointmentDate BETWEEN @from AND @to;";
+                    using (var cmdAvg = new SqlCommand(kpiAvgSql, conn))
+                    {
+                        cmdAvg.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmdAvg.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                        object avg = cmdAvg.ExecuteScalar();
+                        _report.Summary.AverageFeeEgp = avg == null || avg == DBNull.Value
+                            ? (decimal?)null
+                            : Convert.ToDecimal(avg);
+                    }
+
+                    // 2. Disconnected Access: SqlDataAdapter + DataSet + BindingSource for tabular records.
+                    //    A DataSet is an in-memory container of several DataTables (disconnected from the
+                    //    database once filled). Each SqlDataAdapter below fills its own named table in it.
+                    var ds = new DataSet("ClinicReport");
                     string query = @"
                         SELECT d.DoctorId, d.FullName AS DoctorName, d.Specialty,
                                COUNT(a.AppointmentId)                                         AS Total,
@@ -157,8 +179,8 @@ namespace ClinicManagementSystem.Forms
 
                         using (var adapter = new SqlDataAdapter(cmd))
                         {
-                            DataTable rawDt = new DataTable();
-                            adapter.Fill(rawDt);
+                            adapter.Fill(ds, "DoctorBreakdown");
+                            DataTable rawDt = ds.Tables["DoctorBreakdown"];
 
                             _report.Doctors.Clear();
                             foreach (DataRow row in rawDt.Rows)
@@ -175,6 +197,22 @@ namespace ClinicManagementSystem.Forms
                             }
                         }
                     }
+
+                    // Second table in the same DataSet: appointments per status (feeds the "by Outcome" chart)
+                    string statusSql = @"
+                        SELECT Status, COUNT(1) AS Total
+                        FROM   Appointments
+                        WHERE  AppointmentDate BETWEEN @from AND @to
+                        GROUP  BY Status;";
+                    using (var cmdStatus = new SqlCommand(statusSql, conn))
+                    {
+                        cmdStatus.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmdStatus.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                        using (var adapter = new SqlDataAdapter(cmdStatus))
+                            adapter.Fill(ds, "ByStatus");
+                    }
+
+                    _reportData = ds;
                 }
 
                 BindKpis(_report.Summary);
@@ -207,6 +245,43 @@ namespace ClinicManagementSystem.Forms
 
             var top = SpecialtyTotals().FirstOrDefault();
             lblKpiSpecValue.Text = top.Value > 0 ? top.Key : "—";
+
+            lblKpiAvgFeeValue.Text = s.AverageFeeEgp.HasValue ? s.AverageFeeEgp.Value.ToString("N2") + " EGP" : "—";
+        }
+
+        // 5th KPI card, built in code (not in the Designer) with the same look as the other four cards.
+        private void CreateAverageFeeKpiCard()
+        {
+            Color valColor = Color.FromArgb(230, 126, 34);
+            const AnchorStyles stretch = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+            var panel = new Panel { BackColor = Color.White, Margin = new Padding(4), Size = new Size(286, 66), Dock = DockStyle.Fill };
+            var iconLbl = new Label
+            {
+                Font = new Font("Segoe UI", 11F, FontStyle.Bold), ForeColor = valColor,
+                Location = new Point(10, 15), Size = new Size(45, 40), Text = "AVG"
+            };
+            var titleLbl = new Label
+            {
+                Font = new Font("Segoe UI", 7.5F, FontStyle.Bold), ForeColor = Color.Gray,
+                Location = new Point(60, 8), Size = new Size(220, 18), Anchor = stretch, AutoEllipsis = true,
+                Text = "AVG FEE (COMPLETED)"
+            };
+            lblKpiAvgFeeValue = new Label
+            {
+                Font = new Font("Segoe UI", 15F, FontStyle.Bold), ForeColor = valColor,
+                Location = new Point(60, 28), Size = new Size(220, 32), Anchor = stretch, AutoEllipsis = true,
+                Text = "—"
+            };
+            panel.Controls.AddRange(new Control[] { iconLbl, titleLbl, lblKpiAvgFeeValue });
+
+            tlpKpiCards.SuspendLayout();
+            tlpKpiCards.ColumnCount = 5;
+            tlpKpiCards.ColumnStyles.Clear();
+            for (int c = 0; c < 5; c++)
+                tlpKpiCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F));
+            tlpKpiCards.Controls.Add(panel, 4, 0);
+            tlpKpiCards.ResumeLayout();
         }
 
         // ── Disconnected Access: DataTable + BindingSource for Breakdown Grid ─
@@ -282,13 +357,16 @@ namespace ClinicManagementSystem.Forms
                     return ("Doctor Workload (Appointments)", "Appointments", "Doctor", false,
                         doctors.Select(d => new KeyValuePair<string, double>(ShortDoctor(d.DoctorName), d.Appointments)).ToList());
                 case 3:
-                    var s = _report?.Summary ?? new ReportSummary();
-                    int open = s.TotalAppointments - s.Completed - s.Cancelled;
+                    // Read from the "ByStatus" DataTable inside the report DataSet
+                    var byStatus = _reportData?.Tables["ByStatus"]?.Rows.Cast<DataRow>().ToList() ?? new List<DataRow>();
+                    int completed = byStatus.Where(r => (string)r["Status"] == "Completed").Sum(r => Convert.ToInt32(r["Total"]));
+                    int cancelled = byStatus.Where(r => (string)r["Status"] == "Cancelled").Sum(r => Convert.ToInt32(r["Total"]));
+                    int open = byStatus.Sum(r => Convert.ToInt32(r["Total"])) - completed - cancelled;
                     return ("Appointments by Outcome", "Appointments", "Status", false,
                         new List<KeyValuePair<string, double>>
                         {
-                            new KeyValuePair<string, double>("Completed", s.Completed),
-                            new KeyValuePair<string, double>("Cancelled", s.Cancelled),
+                            new KeyValuePair<string, double>("Completed", completed),
+                            new KeyValuePair<string, double>("Cancelled", cancelled),
                             new KeyValuePair<string, double>("Open / Upcoming", open)
                         });
                 default:

@@ -329,7 +329,14 @@ namespace ClinicManagementSystem.Forms
                     cmd.Parameters.Add("@days", SqlDbType.NVarChar, 100).Value = workDays;
                     cmd.Parameters.Add("@fee", SqlDbType.Decimal).Value = fee;
                     cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingDoctorId;
-                    cmd.ExecuteNonQuery();
+                    int rows = cmd.ExecuteNonQuery();   // number of affected rows
+                    if (rows == 0)
+                    {
+                        MessageBox.Show("This record no longer exists. The list will be refreshed.",
+                            "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        LoadDoctors();
+                        return;
+                    }
 
                     MessageBox.Show("Doctor record updated successfully!", "Success",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -397,7 +404,14 @@ namespace ClinicManagementSystem.Forms
                 string deleteSql = "DELETE FROM Doctors WHERE DoctorId = @id;";
                 using var cmd = new SqlCommand(deleteSql, conn);
                 cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingDoctorId;
-                cmd.ExecuteNonQuery();
+                int rows = cmd.ExecuteNonQuery();   // number of affected rows
+                if (rows == 0)
+                {
+                    MessageBox.Show("This record no longer exists. The list will be refreshed.",
+                        "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    LoadDoctors();
+                    return;
+                }
 
                 MessageBox.Show("Doctor deleted successfully.", "Deleted",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);

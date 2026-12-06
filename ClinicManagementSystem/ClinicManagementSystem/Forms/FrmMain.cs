@@ -176,7 +176,7 @@ namespace ClinicManagementSystem.Forms
                     if (!IsDisposed) action();
                 }));
             }
-            catch (InvalidOperationException) { /* handle destroyed while closing */ }
+            catch (InvalidOperationException ex) { System.Diagnostics.Debug.WriteLine("[FrmMain] UI update skipped, form closing: " + ex.Message); }
         }
 
         private void ShowBanner(string text, Color backColor)
