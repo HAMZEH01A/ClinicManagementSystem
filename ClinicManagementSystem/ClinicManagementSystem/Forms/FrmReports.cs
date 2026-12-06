@@ -18,7 +18,7 @@ using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
-    public partial class FrmReports : Form
+    public partial class FrmReports : Form, IModuleScreen
     {
         private static readonly Color Slate = Theme.TextPrimary;
         private static readonly Color[] BarColors = Theme.ChartColors;
@@ -563,6 +563,9 @@ namespace ClinicManagementSystem.Forms
         private void cmbReportType_SelectedIndexChanged(object sender, EventArgs e) => pnlChartCanvas.Invalidate();
 
         private void btnGenerateReport_Click(object sender, EventArgs e) => LoadReports();
+
+        // Revisit from the sidebar: same as Generate Report, with the dates already chosen.
+        void IModuleScreen.RefreshData() => LoadReports();
 
         private async void btnExport_Click(object sender, EventArgs e)
         {

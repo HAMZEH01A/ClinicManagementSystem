@@ -11,7 +11,7 @@ using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
-    public partial class FrmPatients : Form
+    public partial class FrmPatients : Form, IModuleScreen
     {
         private BindingSource _bindingSource;
         private DataTable _patientsTable;
@@ -157,6 +157,7 @@ namespace ClinicManagementSystem.Forms
                 using var adapter = new SqlDataAdapter(cmd);
                 _patientsTable = new DataTable();
                 adapter.Fill(_patientsTable);
+                PerfLog.Mark("Patients: query + Fill done (binding next)");
 
                 _bindingSource = new BindingSource();
                 _bindingSource.DataSource = _patientsTable;
@@ -528,6 +529,9 @@ namespace ClinicManagementSystem.Forms
         {
             LoadPatients();
         }
+
+        // Revisit from the sidebar: same as the Refresh button.
+        void IModuleScreen.RefreshData() => LoadPatients();
 
         // ── Explicit SqlException Handler ─────────────────────────────────────
         private void HandleSqlException(SqlException ex, string operation)

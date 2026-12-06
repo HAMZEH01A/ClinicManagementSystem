@@ -15,6 +15,9 @@ namespace ClinicManagementSystem.Forms
     public partial class FrmMain : Form
     {
         private Form _activeChildForm = null;
+
+        // Module screens are built once per login and kept (hidden) between visits; see ShowModule.
+        private readonly Dictionary<string, Form> _moduleCache = new Dictionary<string, Form>();
         private readonly User _currentUser;
 
         // Designer support only; the app always opens FrmMain with the authenticated user.
@@ -304,27 +307,54 @@ namespace ClinicManagementSystem.Forms
             lblClock.Text = DateTime.Now.ToString("hh:mm:ss tt");
         }
 
+        /// <summary>
+        /// Shows a module screen. The first visit builds it (constructor, role rules, theme, first load);
+        /// later visits reuse the same instance and refresh its data, so no screen is rebuilt per click.
+        /// The cache lives in this FrmMain, which is per login, and is disposed on logout/close.
+        /// </summary>
+        private void ShowModule(string key, Func<Form> create, Button navBtn)
+        {
+            if (!_moduleCache.TryGetValue(key, out Form form) || form.IsDisposed)
+            {
+                form = create();
+                _moduleCache[key] = form;
+            }
+            OpenChildForm(form, navBtn);
+        }
+
         private void OpenChildForm(Form childForm, Button navBtn)
         {
             PerfLog.Mark("Main: form constructed, switching");
 #if PERF_TRACE
             HookFirstPaint(childForm);
 #endif
-            CloseActiveChildForm();
-
-            pnlMainContainer.Controls.Clear();
             HighlightNavButton(navBtn);
+            bool firstVisit = !pnlMainContainer.Controls.Contains(childForm);
 
+            // Only one screen visible at a time: hide the others (cached forms and the dashboard).
+            pnlMainContainer.SuspendLayout();
+            foreach (Control c in pnlMainContainer.Controls)
+                if (c != childForm) c.Visible = false;
+            if (firstVisit)
+            {
+                childForm.TopLevel = false;
+                childForm.FormBorderStyle = FormBorderStyle.None;
+                childForm.Dock = DockStyle.Fill;
+                pnlMainContainer.Controls.Add(childForm);
+            }
             _activeChildForm = childForm;
-            childForm.TopLevel = false;
-            childForm.FormBorderStyle = FormBorderStyle.None;
-            childForm.Dock = DockStyle.Fill;
-            pnlMainContainer.Controls.Add(childForm);
             pnlMainContainer.Tag = childForm;
             childForm.BringToFront();
-            PerfLog.Mark("Main: Show() start (runs Load)");
+            pnlMainContainer.ResumeLayout(true);
+
+            PerfLog.Mark(firstVisit ? "Main: Show() start (runs Load)" : "Main: Show() start (cached)");
             childForm.Show();
             PerfLog.Mark("Main: Show() returned");
+            PerfLog.Flush("Main: during switch,");
+
+            // Cached screen: it is already drawn; reload its data right after it appears.
+            if (!firstVisit && childForm is IModuleScreen screen)
+                BeginInvoke(new Action(() => { if (!childForm.IsDisposed && childForm.Visible) screen.RefreshData(); }));
         }
 
 #if PERF_TRACE
@@ -352,12 +382,17 @@ namespace ClinicManagementSystem.Forms
 
         private void ShowDashboardHome()
         {
-            CloseActiveChildForm();
-
-            pnlMainContainer.Controls.Clear();
-            pnlMainContainer.Controls.Add(pnlDashboardHome);
+            // Cached module screens stay in the panel, hidden; only the dashboard is shown.
+            pnlMainContainer.SuspendLayout();
+            if (!pnlMainContainer.Controls.Contains(pnlDashboardHome))
+                pnlMainContainer.Controls.Add(pnlDashboardHome);
+            foreach (Control c in pnlMainContainer.Controls)
+                if (c != pnlDashboardHome) c.Visible = false;
+            _activeChildForm = null;
             pnlDashboardHome.Dock = DockStyle.Fill;
+            pnlDashboardHome.Visible = true;
             pnlDashboardHome.BringToFront();
+            pnlMainContainer.ResumeLayout(true);
 
             HighlightNavButton(btnNavDashboard);
             _ = LoadDashboardAsync();   // refresh live KPIs and today's table every time the dashboard is shown
@@ -559,32 +594,32 @@ namespace ClinicManagementSystem.Forms
         {
             if (!EnsureAdmin("Doctors management")) return;
             PerfLog.Mark("CLICK Doctors");
-            OpenChildForm(new FrmDoctors(), btnNavDoctors);
+            ShowModule("Doctors", () => new FrmDoctors(), btnNavDoctors);
         }
 
         private void btnNavPatients_Click(object sender, EventArgs e)
         {
             PerfLog.Mark("CLICK Patients");
-            OpenChildForm(new FrmPatients(_currentUser), btnNavPatients);
+            ShowModule("Patients", () => new FrmPatients(_currentUser), btnNavPatients);
         }
 
         private void btnNavAppointments_Click(object sender, EventArgs e)
         {
             PerfLog.Mark("CLICK Appointments");
-            OpenChildForm(new FrmAppointments(), btnNavAppointments);
+            ShowModule("Appointments", () => new FrmAppointments(), btnNavAppointments);
         }
 
         private void btnNavQueue_Click(object sender, EventArgs e)
         {
             PerfLog.Mark("CLICK Queue");
-            OpenChildForm(new FrmWaitingQueue(_currentUser), btnNavQueue);
+            ShowModule("Queue", () => new FrmWaitingQueue(_currentUser), btnNavQueue);
         }
 
         private void btnNavReports_Click(object sender, EventArgs e)
         {
             if (!EnsureAdmin("Reports & Statistics")) return;
             PerfLog.Mark("CLICK Reports");
-            OpenChildForm(new FrmReports(), btnNavReports);
+            ShowModule("Reports", () => new FrmReports(), btnNavReports);
         }
 
         private void btnLogout_Click(object sender, EventArgs e)
@@ -611,11 +646,16 @@ namespace ClinicManagementSystem.Forms
 
         private bool _loggingOut = false;
 
+        /// <summary>Logout / close: dispose every cached module screen so the next login builds fresh ones.</summary>
         private void CloseActiveChildForm()
         {
-            if (_activeChildForm == null) return;
-            _activeChildForm.Close();
-            _activeChildForm.Dispose();
+            foreach (Form f in _moduleCache.Values)
+            {
+                if (f.IsDisposed) continue;
+                f.Close();
+                f.Dispose();
+            }
+            _moduleCache.Clear();
             _activeChildForm = null;
         }
 

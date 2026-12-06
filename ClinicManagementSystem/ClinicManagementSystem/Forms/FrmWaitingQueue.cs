@@ -14,7 +14,7 @@ using ClinicManagementSystem.UI;
 
 namespace ClinicManagementSystem.Forms
 {
-    public partial class FrmWaitingQueue : Form
+    public partial class FrmWaitingQueue : Form, IModuleScreen
     {
         private const int MinutesPerPatient = 15;
 
@@ -252,6 +252,9 @@ namespace ClinicManagementSystem.Forms
 
         // ── Workflow actions ──────────────────────────────────────────────────
         private async void btnRefreshQueue_Click(object sender, EventArgs e) => await LoadQueueAsync();
+
+        // Revisit from the sidebar: same as the Refresh button.
+        async void IModuleScreen.RefreshData() => await LoadQueueAsync();
 
         /// <summary>Scheduled -> Waiting, assigning the next sequential ticket (#01, #02, ...).</summary>
         private async void btnCheckIn_Click(object sender, EventArgs e)

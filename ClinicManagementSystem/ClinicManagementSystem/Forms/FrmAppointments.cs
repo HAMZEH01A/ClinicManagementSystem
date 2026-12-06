@@ -13,7 +13,7 @@ using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
-    public partial class FrmAppointments : Form
+    public partial class FrmAppointments : Form, IModuleScreen
     {
         private static readonly Font StatusFont = Theme.GridCellBold;
 
@@ -148,6 +148,7 @@ namespace ClinicManagementSystem.Forms
         // ── Connected Access: SqlDataReader for populating ComboBox lookups ───
         private void LoadLookups()
         {
+            PerfLog.Mark("Appointments: lookups (patients/doctors combos) start");
             try
             {
                 using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
@@ -262,6 +263,7 @@ namespace ClinicManagementSystem.Forms
                 using var adapter = new SqlDataAdapter(cmd);
                 _appointmentsTable = new DataTable();
                 adapter.Fill(_appointmentsTable);
+                PerfLog.Mark("Appointments: query + Fill done (binding next)");
 
                 _bindingSource = new BindingSource();
                 _bindingSource.DataSource = _appointmentsTable;
@@ -344,6 +346,13 @@ namespace ClinicManagementSystem.Forms
         }
 
         private void btnRefresh_Click(object sender, EventArgs e)
+        {
+            LoadLookups();
+            LoadAppointments();
+        }
+
+        // Revisit from the sidebar: same as the Refresh button (patients/doctors lists and appointments).
+        void IModuleScreen.RefreshData()
         {
             LoadLookups();
             LoadAppointments();
