@@ -387,34 +387,83 @@ namespace ClinicManagementSystem.UI
         }
 
         /// <summary>
-        /// Column sizing for narrow screens: <paramref name="compact"/> columns (IDs, dates, times, fees,
-        /// status) take exactly the width of their content; every other column shares the rest but never
-        /// gets narrower than its header. Re-measured whenever the data changes.
+        /// Column sizing that adapts to the screen: <paramref name="compact"/> columns (IDs, dates, times,
+        /// fees, status) take the width of their content; every other column shares the rest by its
+        /// FillWeight. Headers are never cut: when the one-line headers don't fit, they wrap at word
+        /// breaks onto two lines; only if that still doesn't fit does the grid scroll sideways.
+        /// Re-measured whenever the data or the grid size changes.
         /// </summary>
-        public static void UseCompactColumns(DataGridView g, params DataGridViewColumn[] compact)
+        public static Action UseCompactColumns(DataGridView g, params DataGridViewColumn[] compact)
         {
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            // Widths are computed here instead of by the grid's Fill mode: Fill rewrites FillWeight
+            // (even to negative values) whenever columns hit their minimum width during a resize.
+            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+            List<DataGridViewColumn> flexible = g.Columns.Cast<DataGridViewColumn>().Where(c => !compact.Contains(c)).ToList();
+            Dictionary<DataGridViewColumn, float> weights = flexible.ToDictionary(c => c, c => Math.Max(1f, c.FillWeight));
             foreach (DataGridViewColumn c in g.Columns)
             {
-                c.AutoSizeMode = DataGridViewAutoSizeColumnMode.NotSet;   // inherit Fill
-                if (compact.Contains(c)) c.FillWeight = 1;                 // stays at its minimum (content) width
-                else c.MinimumWidth = Math.Max(c.MinimumWidth,
-                         TextRenderer.MeasureText(c.HeaderText, GridHeader).Width + S(g, 18));
+                c.AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
+                c.MinimumWidth = 2;   // limits are applied below
             }
 
+            // Header room: cell padding (both sides) + the sort-arrow area + a little air.
+            int HeaderWidth(string text)
+            {
+                Padding p = g.ColumnHeadersDefaultCellStyle.Padding;
+                return TextRenderer.MeasureText(text, GridHeader).Width + p.Horizontal + S(g, 18);
+            }
+            int OneLine(DataGridViewColumn c) => HeaderWidth(c.HeaderText);
+            int LongestWord(DataGridViewColumn c) =>
+                c.HeaderText.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(HeaderWidth).DefaultIfEmpty(0).Max();
+            int Content(DataGridViewColumn c) =>
+                c.GetPreferredWidth(DataGridViewAutoSizeColumnMode.AllCellsExceptHeader, true) + S(g, 4);
+
+            bool busy = false;
             void Fit()
             {
-                foreach (DataGridViewColumn c in compact)
+                if (busy || g.Columns.Count == 0) return;
+                busy = true;
+                try
                 {
-                    if (!c.Visible) continue;
-                    int w = c.GetPreferredWidth(DataGridViewAutoSizeColumnMode.AllCells, true) + S(g, 4);
-                    if (c.MinimumWidth != w) c.MinimumWidth = Math.Max(2, w);
+                    int avail = g.ClientSize.Width - (g.RowHeadersVisible ? g.RowHeadersWidth : 0) - S(g, 3);
+                    VScrollBar vs = g.Controls.OfType<VScrollBar>().FirstOrDefault();
+                    if (vs != null && vs.Visible) avail -= vs.Width;
+
+                    List<DataGridViewColumn> fixedCols = compact.Where(c => c.Visible).ToList();
+                    List<DataGridViewColumn> shared = flexible.Where(c => c.Visible).ToList();
+
+                    // One-line headers if everything fits, otherwise allow two-line headers.
+                    bool wrap = fixedCols.Sum(c => Math.Max(Content(c), OneLine(c))) + shared.Sum(OneLine) > avail;
+                    g.ColumnHeadersDefaultCellStyle.WrapMode = wrap ? DataGridViewTriState.True : DataGridViewTriState.False;
+                    Func<DataGridViewColumn, int> headerMin = wrap ? LongestWord : OneLine;
+
+                    foreach (DataGridViewColumn c in fixedCols)
+                    {
+                        c.Width = Math.Max(Content(c), headerMin(c));
+                        avail -= c.Width;
+                    }
+
+                    // The rest share what is left by weight, never below their header (the grid scrolls if it must).
+                    float total = shared.Sum(c => weights[c]);
+                    int remaining = avail;
+                    for (int i = 0; i < shared.Count; i++)
+                    {
+                        DataGridViewColumn c = shared[i];
+                        int w = i == shared.Count - 1 ? remaining : (int)(avail * weights[c] / total);
+                        c.Width = Math.Max(headerMin(c), w);
+                        remaining -= c.Width;
+                    }
                 }
+                finally { busy = false; }
             }
             g.DataBindingComplete += (s, e) => Fit();
             g.RowsAdded += (s, e) => Fit();
             g.RowsRemoved += (s, e) => Fit();
+            g.SizeChanged += (s, e) => Fit();
+            VScrollBar bar = g.Controls.OfType<VScrollBar>().FirstOrDefault();
+            if (bar != null) bar.VisibleChanged += (s, e) => Fit();
             Fit();
+            return Fit;
         }
 
         /// <summary>Draws the given status column as small coloured pills. Display only: the cell value is untouched.</summary>
@@ -677,6 +726,9 @@ namespace ClinicManagementSystem.UI
                 if (f is Label l) { StyleFieldLabel(l); l.AutoSize = false; l.AutoEllipsis = true; }
             }
 
+            // Multi-line inputs (notes) keep their designed height unless the card is short on space.
+            var tallInputs = fields.OfType<TextBox>().Where(t => t.Multiline).ToDictionary(t => t, t => t.Height);
+
             bool busy = false;
             void DoLayout()
             {
@@ -684,12 +736,26 @@ namespace ClinicManagementSystem.UI
                 busy = true;
                 try
                 {
+                    // Normal spacing first; if the content would need scrolling, lay it out again tighter.
+                    int bottom = Place(dense: false);
+                    if (bottom > card.ClientSize.Height) Place(dense: true);
+                }
+                finally { busy = false; }
+            }
+
+            // Returns the bottom of the content (independent of the scroll position).
+            int Place(bool dense)
+            {
+                    int fieldGap = S(card, dense ? 6 : 12), labelGap = S(card, dense ? 2 : 4);
+                    foreach (var kv in tallInputs)
+                        kv.Key.Height = dense ? Math.Min(kv.Value, S(card, 40)) : kv.Value;
+
                     int left = gutterLeft + S(card, 20);
                     int width = Math.Max(S(card, 120), card.ClientSize.Width - left - S(card, 30));   // room for error icons
-                    int y = S(card, 18) + card.AutoScrollPosition.Y;
+                    int y = S(card, dense ? 8 : 18) + card.AutoScrollPosition.Y;
 
                     title.SetBounds(left, y, width, title.Font.Height + S(card, 6));
-                    y = title.Bottom + S(card, 12);
+                    y = title.Bottom + S(card, dense ? 6 : 12);
 
                     foreach (Control f in fields)
                     {
@@ -697,21 +763,21 @@ namespace ClinicManagementSystem.UI
                         if (f is Label l)
                         {
                             l.SetBounds(left, y, width, l.Font.Height + S(card, 2));
-                            y = l.Bottom + S(card, 4);
+                            y = l.Bottom + labelGap;
                         }
                         else
                         {
                             Padding pad = InputPad(f);
                             f.SetBounds(left + pad.Left, y + pad.Top, width - pad.Horizontal, f.Height);
-                            y = f.Bottom + pad.Bottom + S(card, 12);
+                            y = f.Bottom + pad.Bottom + fieldGap;
                         }
                     }
 
                     List<Button> visible = buttons.Where(b => b.Visible).ToList();
                     if (visible.Count > 0)
                     {
-                        y += S(card, 4);
-                        int gap = S(card, 8);
+                        y += S(card, dense ? 2 : 4);
+                        int gap = S(card, dense ? 6 : 8);
                         foreach (Button b in visible) SizeButtonToText(b, 64);
                         int rest = visible.Skip(1).Sum(b => b.Width + gap);
                         if (visible[0].Width > width - rest)
@@ -731,7 +797,7 @@ namespace ClinicManagementSystem.UI
                                 b.Location = new Point(x, y);
                                 x += b.Width + gap;
                             }
-                            y += visible[0].Height + S(card, 12);
+                            y += visible[0].Height + fieldGap;
                         }
                         else
                         {
@@ -750,7 +816,7 @@ namespace ClinicManagementSystem.UI
                                 }
                                 y += others[0].Height;
                             }
-                            y += S(card, 12);
+                            y += fieldGap;
                         }
                     }
 
@@ -760,8 +826,7 @@ namespace ClinicManagementSystem.UI
                         t.SetBounds(left, y, width, t.Height);
                         y = t.Bottom + S(card, 8);
                     }
-                }
-                finally { busy = false; }
+                    return y - card.AutoScrollPosition.Y;
             }
 
             card.Layout += (s, e) => DoLayout();

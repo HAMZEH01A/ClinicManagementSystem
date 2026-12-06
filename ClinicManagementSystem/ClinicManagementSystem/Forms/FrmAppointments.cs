@@ -58,13 +58,25 @@ namespace ClinicManagementSystem.Forms
             Theme.StyleGrid(dgvAppointments);
             Theme.AttachStatusPills(dgvAppointments, colStatus.Name);
             colPatientName.FillWeight = 130; colDoctorName.FillWeight = 130; colSpecialty.FillWeight = 100;
-            Theme.UseCompactColumns(dgvAppointments, colApptID, colDate, colTimeSlot, colStatus, colFee);
+            Action refitColumns = Theme.UseCompactColumns(dgvAppointments, colApptID, colDate, colTimeSlot, colStatus, colFee);
 
             int gutter = Theme.S(this, 16);
-            // Narrower booking card on small screens so the grid keeps its Status and Fee columns in view.
-            void FitBookingWidth() => pnlBooking.Width = Theme.S(this, ClientSize.Width < Theme.S(this, 1150) ? 300 : 340);
-            Resize += (s, e) => FitBookingWidth();
-            FitBookingWidth();
+            // Small screens (e.g. 1366x768): narrower booking card and tighter cell padding,
+            // so every column, Fee included, fits without a horizontal scrollbar.
+            bool? narrowNow = null;
+            void FitToWidth()
+            {
+                bool narrow = ClientSize.Width < Theme.S(this, 1150);
+                if (narrow == narrowNow) return;
+                narrowNow = narrow;
+                pnlBooking.Width = Theme.S(this, narrow ? 290 : 340);
+                int pad = Theme.S(this, narrow ? 5 : 8);
+                dgvAppointments.DefaultCellStyle.Padding = new Padding(pad, 0, pad, 0);
+                dgvAppointments.ColumnHeadersDefaultCellStyle.Padding = new Padding(pad, 0, pad, 0);
+                refitColumns();
+            }
+            Resize += (s, e) => FitToWidth();
+            FitToWidth();
             pnlBooking.Padding = Padding.Empty;
             Theme.MakeCard(pnlBooking, gutter);
             Theme.StyleInput(cmbPatient, cmbDoctor, dtpAppointmentDate, cmbTimeSlot, cmbStatus, txtNotes);
