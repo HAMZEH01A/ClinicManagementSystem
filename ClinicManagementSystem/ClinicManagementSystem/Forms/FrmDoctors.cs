@@ -7,11 +7,12 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
-    public partial class FrmDoctors : Form
+    public partial class FrmDoctors : Form, IModuleScreen
     {
         private BindingSource _bindingSource;
         private DataTable _doctorsTable;
@@ -21,6 +22,46 @@ namespace ClinicManagementSystem.Forms
         public FrmDoctors()
         {
             InitializeComponent();
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, pnlForm);
+        }
+
+        // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Background;
+            Padding = new Padding(Theme.S(this, 24), Theme.S(this, 4), Theme.S(this, 24), Theme.S(this, 20));
+            lblLoadingStatus.BackColor = Theme.PrimaryTint;
+            lblLoadingStatus.ForeColor = Theme.PrimaryHover;
+
+            Theme.StyleInput(txtSearch, cmbFilterSpecialty);
+            Theme.StyleSecondaryButton(btnClearSearch);
+            Theme.StylePrimaryButton(btnNew);
+            Theme.StyleSecondaryButton(btnRefresh);
+            Theme.UseToolbarLayout(pnlTop, lblPageTitle, lblCount,
+                Theme.Field(lblSearchLabel, txtSearch, 240),
+                Theme.Field(lblFilterLabel, cmbFilterSpecialty, 180),
+                Theme.Item(btnClearSearch), Theme.Item(btnNew), Theme.Item(btnRefresh));
+
+            Theme.StyleGrid(dgvDoctors);
+            Theme.AttachGridMessage(dgvDoctors, "No doctors found");
+            // Short columns fit their content; the text-heavy ones share the remaining width.
+            colName.FillWeight = 130; colSpecialty.FillWeight = 100; colEmail.FillWeight = 150; colDays.FillWeight = 120;
+            Theme.UseCompactColumns(dgvDoctors, colPhone, colFee);
+
+            int gutter = Theme.S(this, 16);
+            pnlForm.Width = Theme.S(this, 350);
+            pnlForm.Padding = Padding.Empty;
+            Theme.MakeCard(pnlForm, gutter);
+            Theme.StyleInput(txtName, cmbSpecialty, txtPhone, txtEmail, txtWorkDays, txtFee);
+            Theme.StylePrimaryButton(btnSave);
+            Theme.StyleDangerButton(btnDelete);
+            btnCancel.Text = "Clear";   // the Designer never gave this button a label (it showed blank)
+            Theme.StyleSecondaryButton(btnCancel);
+            Theme.UseStackLayout(pnlForm, gutter, lblFormTitle,
+                new Control[] { lblName, txtName, lblSpecialty, cmbSpecialty, lblPhone, txtPhone,
+                                lblEmail, txtEmail, lblWorkDays, txtWorkDays, lblFee, txtFee },
+                new[] { btnSave, btnDelete, btnCancel });
         }
 
         private void FrmDoctors_Load(object sender, EventArgs e)
@@ -28,7 +69,11 @@ namespace ClinicManagementSystem.Forms
             if (DesignMode) return;
 
             ConfigureGridColumns();
+            // Fill the lookups without the filter's change handler, which would load the list a
+            // second time (the explicit LoadDoctors() below is the one first load).
+            cmbFilterSpecialty.SelectedIndexChanged -= cmbFilterSpecialty_SelectedIndexChanged;
             LoadSpecialtiesLookup();
+            cmbFilterSpecialty.SelectedIndexChanged += cmbFilterSpecialty_SelectedIndexChanged;
             LoadDoctors();
         }
 
@@ -45,8 +90,11 @@ namespace ClinicManagementSystem.Forms
         }
 
         // ── Disconnected Data Access (SqlDataAdapter + DataTable + BindingSource) ──
-        private void LoadDoctors()
+        private int _loadDoctorsVersion;   // newest load wins (fast typing in Search)
+
+        private async void LoadDoctors()
         {
+            int version = ++_loadDoctorsVersion;
             SetLoading(true, "Loading doctors...");
 
             string keyword = txtSearch.Text.Trim();
@@ -69,17 +117,24 @@ namespace ClinicManagementSystem.Forms
 
             try
             {
-                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
-                using var cmd = new SqlCommand(query, conn);
+                // Query + Fill on a worker thread (same SQL and parameters); binding stays on the UI thread.
+                DataTable loaded = await Task.Run(() =>
+                {
+                    using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                    using var cmd = new SqlCommand(query, conn);
 
-                cmd.Parameters.Add("@keyword", SqlDbType.NVarChar, 200).Value =
-                    string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%";
-                cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value =
-                    string.IsNullOrWhiteSpace(specialty) ? (object)DBNull.Value : specialty;
+                    cmd.Parameters.Add("@keyword", SqlDbType.NVarChar, 200).Value =
+                        string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword}%";
+                    cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value =
+                        string.IsNullOrWhiteSpace(specialty) ? (object)DBNull.Value : specialty;
 
-                using var adapter = new SqlDataAdapter(cmd);
-                _doctorsTable = new DataTable();
-                adapter.Fill(_doctorsTable);
+                    using var adapter = new SqlDataAdapter(cmd);
+                    var table = new DataTable();
+                    adapter.Fill(table);
+                    return table;
+                });
+                if (IsDisposed || version != _loadDoctorsVersion) return;   // a newer load already started
+                _doctorsTable = loaded;
 
                 _bindingSource = new BindingSource();
                 _bindingSource.DataSource = _doctorsTable;
@@ -100,7 +155,7 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                SetLoading(false);
+                if (version == _loadDoctorsVersion && !IsDisposed) SetLoading(false);
             }
         }
 
@@ -329,7 +384,14 @@ namespace ClinicManagementSystem.Forms
                     cmd.Parameters.Add("@days", SqlDbType.NVarChar, 100).Value = workDays;
                     cmd.Parameters.Add("@fee", SqlDbType.Decimal).Value = fee;
                     cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingDoctorId;
-                    cmd.ExecuteNonQuery();
+                    int rows = cmd.ExecuteNonQuery();   // number of affected rows
+                    if (rows == 0)
+                    {
+                        MessageBox.Show("This record no longer exists. The list will be refreshed.",
+                            "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        LoadDoctors();
+                        return;
+                    }
 
                     MessageBox.Show("Doctor record updated successfully!", "Success",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -397,7 +459,14 @@ namespace ClinicManagementSystem.Forms
                 string deleteSql = "DELETE FROM Doctors WHERE DoctorId = @id;";
                 using var cmd = new SqlCommand(deleteSql, conn);
                 cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingDoctorId;
-                cmd.ExecuteNonQuery();
+                int rows = cmd.ExecuteNonQuery();   // number of affected rows
+                if (rows == 0)
+                {
+                    MessageBox.Show("This record no longer exists. The list will be refreshed.",
+                        "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    LoadDoctors();
+                    return;
+                }
 
                 MessageBox.Show("Doctor deleted successfully.", "Deleted",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -425,6 +494,9 @@ namespace ClinicManagementSystem.Forms
         {
             LoadDoctors();
         }
+
+        // Revisit from the sidebar: same as the Refresh button.
+        void IModuleScreen.RefreshData() => LoadDoctors();
 
         // ── Explicit SqlException Handler ─────────────────────────────────────
         private void HandleSqlException(SqlException ex, string operation)
@@ -456,6 +528,7 @@ namespace ClinicManagementSystem.Forms
 
         private void SetLoading(bool isLoading, string status = "")
         {
+            Theme.SetGridLoading(dgvDoctors, isLoading);
             progressBar.Visible = isLoading;
             lblLoadingStatus.Visible = isLoading;
             lblLoadingStatus.Text = status;

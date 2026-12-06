@@ -10,17 +10,18 @@ using ClinicManagementSystem.DAL;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
 using ClinicManagementSystem.Services;
+using ClinicManagementSystem.UI;
 
 namespace ClinicManagementSystem.Forms
 {
-    public partial class FrmWaitingQueue : Form
+    public partial class FrmWaitingQueue : Form, IModuleScreen
     {
         private const int MinutesPerPatient = 15;
 
-        private static readonly Color Teal      = Color.FromArgb(15, 118, 110);
-        private static readonly Color TealLight = Color.FromArgb(20, 184, 166);
-        private static readonly Color Slate     = Color.FromArgb(30, 41, 59);
-        private static readonly Font  StatusFont = new Font("Segoe UI", 9F, FontStyle.Bold);
+        private static readonly Color Teal      = Theme.PrimaryHover;   // ticket header gradient start, border, number
+        private static readonly Color TealLight = Theme.Primary;        // ticket header gradient end
+        private static readonly Color Slate     = Theme.TextPrimary;
+        private static readonly Font  StatusFont = Theme.GridCellBold;
 
         private readonly AppointmentDAL _dal = new AppointmentDAL();
         private List<Appointment> _queue = new List<Appointment>();
@@ -51,6 +52,57 @@ namespace ClinicManagementSystem.Forms
             // Panel.DoubleBuffered is protected; enable it so the GDI+ ticket repaints without flicker.
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlTicketPreview, true);
+
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, flpActions, tlpQueueKpis, pnlGridHost, pnlRight);
+        }
+
+        // ── Look only: KPI cards, header, grid and ticket panel (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Background;
+            Padding = new Padding(Theme.S(this, 24), Theme.S(this, 4), Theme.S(this, 24), Theme.S(this, 20));
+
+            // Header first (title row, then the action buttons), KPI strip below it.
+            pnlTop.SendToBack();   // same parent, just docked first so it sits on top
+            pnlTop.BackColor = Theme.Background;
+            Theme.StyleTitle(lblPageTitle);
+            lblPageTitle.Location = new Point(0, Theme.S(this, 14));
+            flpActions.BackColor = Theme.Background;
+            flpActions.Dock = DockStyle.Bottom;
+            flpActions.Padding = new Padding(0, 0, 0, Theme.S(this, 14));
+            Theme.StylePrimaryButton(btnCheckIn);
+            Theme.StylePrimaryButton(btnCallNext);
+            Theme.StyleSecondaryButton(btnMarkInRoom);
+            Theme.StyleFilledButton(btnMarkCompleted, Theme.Success);
+            Theme.StyleSecondaryButton(btnSendNotification);
+            Theme.StyleSecondaryButton(btnRefreshQueue);
+            foreach (Button b in flpActions.Controls.OfType<Button>())
+            {
+                Theme.SizeButtonToText(b, 96);
+                b.Margin = new Padding(0, 0, Theme.S(this, 10), 0);
+            }
+            pnlTop.Height = lblPageTitle.Bottom + Theme.S(this, 14) + btnCallNext.Height + flpActions.Padding.Vertical;
+
+            Theme.StyleKpiStrip(tlpQueueKpis, 100);
+            Theme.StyleKpiCard(pnlCardWaiting, lblWaitingTitle, lblWaitingCount, Theme.Warning, lblWaitingIcon);
+            Theme.StyleKpiCard(pnlCardInConsult, lblConsultTitle, lblInConsultation, Theme.Primary, lblConsultIcon);
+            Theme.StyleKpiCard(pnlCardCompleted, lblCompletedTitle, lblCompletedCount, Theme.Success, lblCompletedIcon);
+
+            pnlGridHost.BackColor = Theme.Background;
+            pnlGridHost.Padding = new Padding(0, 0, Theme.S(this, 16), 0);
+            Theme.StyleGrid(dgvWaitingQueue);
+            Theme.AttachGridMessage(dgvWaitingQueue, "No patients in today's queue");
+            Theme.AttachStatusPills(dgvWaitingQueue, colQueueStatus.Name);
+            Theme.UseCompactColumns(dgvWaitingQueue, colTicket, colArrivalTime, colEstWait, colQueueStatus);
+
+            pnlRight.BackColor = Theme.Background;
+            pnlRight.Width = Theme.S(this, 320);
+            pnlRight.Padding = Padding.Empty;
+            Theme.StyleSectionTitle(lblTicketHeader);
+            lblTicketHeader.Height = Theme.S(this, 30);
+            pnlTicketPreview.BorderStyle = BorderStyle.None;
+            pnlTicketPreview.BackColor = Theme.Background;
         }
 
         /// <summary>The ticket is drawn relative to the panel bounds, so repaint it when the panel resizes.</summary>
@@ -67,6 +119,7 @@ namespace ClinicManagementSystem.Forms
         {
             int? keepId = selectAppointmentId ?? SelectedAppointment?.AppointmentID;
             UseWaitCursor = true;
+            Theme.SetGridLoading(dgvWaitingQueue, true);
             try
             {
                 Task<List<Appointment>> queueTask = _dal.GetTodayQueueAsync();
@@ -86,7 +139,11 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                if (!IsDisposed) UseWaitCursor = false;
+                if (!IsDisposed)
+                {
+                    UseWaitCursor = false;
+                    Theme.SetGridLoading(dgvWaitingQueue, false);
+                }
             }
         }
 
@@ -124,10 +181,7 @@ namespace ClinicManagementSystem.Forms
                     DataGridViewRow row = dgvWaitingQueue.Rows[idx];
                     row.Tag = a;
                     row.Cells["colQueueStatus"].Style.Font = StatusFont;
-                    row.Cells["colQueueStatus"].Style.ForeColor =
-                        a.Status == Appointment.StatusInConsultation ? Teal :
-                        a.Status == Appointment.StatusWaiting ? Color.FromArgb(230, 126, 34) :
-                        Color.FromArgb(41, 128, 185);
+                    row.Cells["colQueueStatus"].Style.ForeColor = Theme.StatusColor(a.Status);
                 }
 
                 dgvWaitingQueue.ClearSelection();
@@ -198,6 +252,9 @@ namespace ClinicManagementSystem.Forms
 
         // ── Workflow actions ──────────────────────────────────────────────────
         private async void btnRefreshQueue_Click(object sender, EventArgs e) => await LoadQueueAsync();
+
+        // Revisit from the sidebar: same as the Refresh button.
+        async void IModuleScreen.RefreshData() => await LoadQueueAsync();
 
         /// <summary>Scheduled -> Waiting, assigning the next sequential ticket (#01, #02, ...).</summary>
         private async void btnCheckIn_Click(object sender, EventArgs e)
@@ -414,7 +471,7 @@ namespace ClinicManagementSystem.Forms
                 if (_ticket == null)
                 {
                     using (var f = new Font("Segoe UI", 9.5F, FontStyle.Italic))
-                    using (var b = new SolidBrush(Color.Gray))
+                    using (var b = new SolidBrush(Theme.TextMuted))
                         g.DrawString("Select a patient in the queue\nto preview their ticket.", f, b,
                             new RectangleF(card.X, card.Y + 60, card.Width, card.Height - 60), center);
                     return;
@@ -426,11 +483,11 @@ namespace ClinicManagementSystem.Forms
                 // Large ticket number
                 string number = string.IsNullOrEmpty(_ticket.TicketLabel) ? "--" : _ticket.TicketLabel;
                 using (var numFont = new Font("Segoe UI", 40F, FontStyle.Bold))
-                using (var numBrush = new SolidBrush(string.IsNullOrEmpty(_ticket.TicketLabel) ? Color.Silver : Teal))
+                using (var numBrush = new SolidBrush(string.IsNullOrEmpty(_ticket.TicketLabel) ? Color.FromArgb(203, 213, 225) : Teal))
                     g.DrawString(number, numFont, numBrush, new RectangleF(card.X, y + 4, card.Width, 72), center);
 
                 using (var lblFont = new Font("Segoe UI", 8F, FontStyle.Bold))
-                using (var grayBrush = new SolidBrush(Color.Gray))
+                using (var grayBrush = new SolidBrush(Theme.TextMuted))
                 {
                     string caption = string.IsNullOrEmpty(_ticket.TicketLabel) ? "NOT CHECKED IN" : "QUEUE TICKET";
                     g.DrawString(caption, lblFont, grayBrush, new RectangleF(card.X, y + 76, card.Width, 18), center);
@@ -450,9 +507,7 @@ namespace ClinicManagementSystem.Forms
                     _ticket.CheckInTime?.ToString("dd MMM yyyy  hh:mm tt") ?? "—", x, y, w);
 
                 // Status pill
-                Color pill = _ticket.Status == Appointment.StatusInConsultation ? Teal
-                           : _ticket.Status == Appointment.StatusWaiting ? Color.FromArgb(230, 126, 34)
-                           : Color.FromArgb(41, 128, 185);
+                Color pill = Theme.StatusColor(_ticket.Status);
                 using (var pillFont = new Font("Segoe UI", 8.5F, FontStyle.Bold))
                 {
                     SizeF sz = g.MeasureString(_ticket.Status.ToUpperInvariant(), pillFont);
@@ -468,7 +523,7 @@ namespace ClinicManagementSystem.Forms
                 float footerY = card.Bottom - 40;
                 DrawDashedLine(g, card, footerY);
                 using (var fFont = new Font("Segoe UI", 7.5F, FontStyle.Italic))
-                using (var grayBrush = new SolidBrush(Color.Gray))
+                using (var grayBrush = new SolidBrush(Theme.TextMuted))
                     g.DrawString("Please wait for your ticket number to be called.", fFont, grayBrush,
                         new RectangleF(card.X, footerY + 2, card.Width, 34), center);
             }
@@ -487,7 +542,7 @@ namespace ClinicManagementSystem.Forms
 
         private static void DrawDashedLine(Graphics g, RectangleF card, float y)
         {
-            using (var dashPen = new Pen(Color.FromArgb(200, 200, 200), 1) { DashStyle = DashStyle.Dash })
+            using (var dashPen = new Pen(Color.FromArgb(203, 213, 225), 1) { DashStyle = DashStyle.Dash })
                 g.DrawLine(dashPen, card.X + 12, y, card.Right - 12, y);
         }
 
@@ -496,7 +551,7 @@ namespace ClinicManagementSystem.Forms
         {
             using (var labelFont = new Font("Segoe UI", 8.5F, FontStyle.Bold))
             using (var valueFont = new Font("Segoe UI", 8.5F))
-            using (var labelBrush = new SolidBrush(Color.FromArgb(100, 116, 139)))
+            using (var labelBrush = new SolidBrush(Theme.TextMuted))
             using (var valueBrush = new SolidBrush(Slate))
             using (var trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             {

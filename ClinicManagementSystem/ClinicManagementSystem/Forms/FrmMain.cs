@@ -8,12 +8,16 @@ using ClinicManagementSystem.DAL;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
 using ClinicManagementSystem.Services;
+using ClinicManagementSystem.UI;
 
 namespace ClinicManagementSystem.Forms
 {
     public partial class FrmMain : Form
     {
         private Form _activeChildForm = null;
+
+        // Module screens are built once per login and kept (hidden) between visits; see ShowModule.
+        private readonly Dictionary<string, Form> _moduleCache = new Dictionary<string, Form>();
         private readonly User _currentUser;
 
         // Designer support only; the app always opens FrmMain with the authenticated user.
@@ -23,7 +27,109 @@ namespace ClinicManagementSystem.Forms
         {
             InitializeComponent();
             _currentUser = loggedInUser;
+            Theme.BatchLayout(ApplyTheme, this, pnlSidebar, pnlHeader, pnlMainContainer, pnlDashboardHome, tlpDashKpis, tlpQuickActions);
         }
+
+        // No WS_EX_COMPOSITED here on purpose: measured, it made a row click ~270 ms instead of ~20 ms
+        // and a window resize ~1.6 s instead of ~0.4 s (Windows repaints the whole window off-screen
+        // for every child move). Screen switches use a redraw freeze instead (see OpenChildForm).
+
+        // ── Look only: sidebar, header and dashboard styling (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            MinimumSize = new Size(1200, 720);
+            BackColor = Theme.Background;
+            pnlMainContainer.BackColor = Theme.Background;
+            Theme.EnableDoubleBuffer(pnlMainContainer);   // content host: module screens paint off-screen first
+            Theme.EnableDoubleBuffer(pnlDashboardHome);
+
+            // Sidebar
+            pnlSidebar.BackColor = Theme.Sidebar;
+            pnlSidebar.Padding = new Padding(Theme.S(this, 12), 0, Theme.S(this, 12), Theme.S(this, 16));
+            lblSidebarBrand.Font = new Font("Segoe UI Semibold", 13F);
+            lblSidebarBrand.ForeColor = Color.White;
+            lblSidebarBrandSub.Font = Theme.Small;
+            lblSidebarBrandSub.ForeColor = Theme.SidebarMuted;
+            pnlBrandDivider.BackColor = Theme.DividerDark;
+            foreach (Label caption in new[] { lblNavSectionCore, lblNavSectionModules })
+            {
+                caption.Text = Theme.LetterSpaced(caption.Text);
+                caption.Font = Theme.Caption;
+                caption.ForeColor = Theme.TextMuted;
+                caption.Left = Theme.S(this, 26);
+            }
+            foreach (Button b in new[] { btnNavDashboard, btnNavDoctors, btnNavPatients,
+                                         btnNavAppointments, btnNavQueue, btnNavReports })
+            {
+                // 40px pills on RestackSidebar's 44px step leave an even 4px gap between items.
+                b.SetBounds(Theme.S(this, 12), b.Top, pnlSidebar.Width - Theme.S(this, 24), 40);
+                b.Padding = new Padding(Theme.S(this, 14), 0, 0, 0);
+                b.FlatAppearance.BorderSize = 0;
+                b.Cursor = Cursors.Hand;
+                b.UseVisualStyleBackColor = false;
+                Theme.RoundCorners(b, 8);
+            }
+            Theme.StyleOutlineButton(btnLogout, Theme.Sidebar, Color.FromArgb(252, 165, 165),
+                Color.FromArgb(127, 29, 29), Theme.Danger, Color.White);
+            btnLogout.Height = Theme.S(this, 40);
+            Theme.RoundCorners(btnLogout, 8);
+
+            // Header: app name, live-alerts pill, date/clock, user badge, logout
+            pnlHeader.BackColor = Theme.Surface;
+            pnlHeader.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Theme.Border))
+                    e.Graphics.DrawLine(pen, 0, pnlHeader.Height - 1, pnlHeader.Width, pnlHeader.Height - 1);
+            };
+            int mid = pnlHeader.Height / 2;
+            lblHeaderClinic.Font = Theme.HeaderTitle;
+            lblHeaderClinic.ForeColor = Theme.TextPrimary;
+            lblHeaderClinic.Top = mid - lblHeaderClinic.Height / 2;
+            Theme.MakePill(lblNetStatus, Theme.SuccessTint, Color.FromArgb(21, 128, 61));
+            lblNetStatus.Location = new Point(lblHeaderClinic.Right + Theme.S(this, 16), mid - lblNetStatus.Height / 2);
+            lblCurrentDate.Font = Theme.Small;
+            lblCurrentDate.ForeColor = Theme.TextMuted;
+            lblClock.Font = Theme.FieldLabel;
+            lblClock.ForeColor = Theme.PrimaryHover;
+            lblUserBadge.Font = Theme.FieldLabel;
+            lblUserBadge.Top = mid - lblUserBadge.Height / 2;
+            Theme.RoundCorners(lblUserBadge, 8);
+            Theme.StyleOutlineButton(btnHeaderLogout, Theme.Surface, Theme.Danger,
+                Color.FromArgb(254, 202, 202), Theme.DangerTint, Theme.DangerHover);
+            btnHeaderLogout.Font = Theme.ButtonSmall;
+            btnHeaderLogout.Top = mid - btnHeaderLogout.Height / 2;
+            Theme.RoundCorners(btnHeaderLogout, 6);
+            lblLiveBanner.Font = Theme.SectionTitle;
+
+            // Dashboard
+            pnlDashboardHome.BackColor = Theme.Background;
+            pnlDashboardHome.Padding = new Padding(Theme.S(this, 28), Theme.S(this, 20), Theme.S(this, 28), Theme.S(this, 24));
+            lblDashGreeting.Font = Theme.Greeting;
+            lblDashGreeting.ForeColor = Theme.TextPrimary;
+            lblDashSubGreeting.Font = Theme.Body;
+            lblDashSubGreeting.ForeColor = Theme.TextMuted;
+            lblDashSubGreeting.Top = lblDashGreeting.Bottom + Theme.S(this, 2);
+            pnlDashHeader.Height = lblDashSubGreeting.Bottom + Theme.S(this, 16);
+
+            Theme.StyleKpiStrip(tlpDashKpis, 104);
+            Theme.StyleKpiCard((Panel)lblKpiTodayTitle.Parent, lblKpiTodayTitle, lblKpiTodayValue, Theme.Primary, DashStripe(lblKpiTodayTitle));
+            Theme.StyleKpiCard((Panel)lblKpiWaitingTitle.Parent, lblKpiWaitingTitle, lblKpiWaitingValue, Theme.Warning, DashStripe(lblKpiWaitingTitle));
+            Theme.StyleKpiCard((Panel)lblKpiCompletedTitle.Parent, lblKpiCompletedTitle, lblKpiCompletedValue, Theme.Success, DashStripe(lblKpiCompletedTitle));
+            Theme.StyleKpiCard((Panel)lblKpiTotalTitle.Parent, lblKpiTotalTitle, lblKpiTotalValue, Theme.Info, DashStripe(lblKpiTotalTitle));
+
+            tlpQuickActions.BackColor = Theme.Background;
+            tlpQuickActions.Height = Theme.S(this, 140);
+            lblTodayHeader.Font = Theme.SectionTitle;
+            lblTodayHeader.ForeColor = Theme.TextPrimary;
+            lblTodayHeader.Height = Theme.S(this, 40);
+            Theme.StyleGrid(dgvTodayOverview);
+            Theme.AttachStatusPills(dgvTodayOverview, colTodayStatus.Name);
+        }
+
+        /// <summary>The old full-height colour stripe of a dashboard KPI card (hidden; the card draws its own accent).</summary>
+        private static Control DashStripe(Label title) =>
+            title.Parent.Controls.OfType<Panel>().FirstOrDefault();
 
         /// <summary>Only Admins may manage doctors and view financial reports.</summary>
         private bool IsAdmin => _currentUser != null && _currentUser.IsAdmin;
@@ -132,13 +238,15 @@ namespace ClinicManagementSystem.Forms
             if (ClinicSocketService.Start(out string error))
             {
                 lblNetStatus.Text = $"● Live alerts: 127.0.0.1:{ClinicSocketService.Port}";
-                lblNetStatus.ForeColor = Color.FromArgb(39, 174, 96);
+                lblNetStatus.BackColor = Theme.SuccessTint;
+                lblNetStatus.ForeColor = Color.FromArgb(21, 128, 61);
             }
             else
             {
                 lblNetStatus.Text = "● Live alerts offline";
-                lblNetStatus.ForeColor = Color.FromArgb(192, 57, 43);
-                ShowBanner("Live alerts unavailable: " + error, Color.FromArgb(192, 57, 43));
+                lblNetStatus.BackColor = Theme.DangerTint;
+                lblNetStatus.ForeColor = Theme.DangerHover;
+                ShowBanner("Live alerts unavailable: " + error, Theme.Danger);
             }
         }
 
@@ -155,8 +263,8 @@ namespace ClinicManagementSystem.Forms
             RunOnUiThread(() =>
             {
                 Color color = msg.Type == ClinicMessage.CallPatient
-                    ? Color.FromArgb(15, 118, 110)
-                    : Color.FromArgb(142, 68, 173);
+                    ? Theme.PrimaryHover
+                    : Theme.Info;
                 ShowBanner("►  " + msg.ToBannerText() + "   (click to dismiss)", color);
             });
         }
@@ -176,7 +284,7 @@ namespace ClinicManagementSystem.Forms
                     if (!IsDisposed) action();
                 }));
             }
-            catch (InvalidOperationException) { /* handle destroyed while closing */ }
+            catch (InvalidOperationException ex) { System.Diagnostics.Debug.WriteLine("[FrmMain] UI update skipped, form closing: " + ex.Message); }
         }
 
         private void ShowBanner(string text, Color backColor)
@@ -205,31 +313,72 @@ namespace ClinicManagementSystem.Forms
             lblClock.Text = DateTime.Now.ToString("hh:mm:ss tt");
         }
 
+        /// <summary>
+        /// Shows a module screen. The first visit builds it (constructor, role rules, theme, first load);
+        /// later visits reuse the same instance and refresh its data, so no screen is rebuilt per click.
+        /// The cache lives in this FrmMain, which is per login, and is disposed on logout/close.
+        /// </summary>
+        private void ShowModule(string key, Func<Form> create, Button navBtn)
+        {
+            if (!_moduleCache.TryGetValue(key, out Form form) || form.IsDisposed)
+            {
+                form = create();
+                _moduleCache[key] = form;
+            }
+            OpenChildForm(form, navBtn);
+        }
+
         private void OpenChildForm(Form childForm, Button navBtn)
         {
-            CloseActiveChildForm();
-
-            pnlMainContainer.Controls.Clear();
             HighlightNavButton(navBtn);
+            bool firstVisit = !pnlMainContainer.Controls.Contains(childForm);
 
-            _activeChildForm = childForm;
-            childForm.TopLevel = false;
-            childForm.FormBorderStyle = FormBorderStyle.None;
-            childForm.Dock = DockStyle.Fill;
-            pnlMainContainer.Controls.Add(childForm);
-            pnlMainContainer.Tag = childForm;
-            childForm.BringToFront();
-            childForm.Show();
+            // Freeze drawing of the content area until the new screen is built, laid out and loaded:
+            // the previous screen stays on show meanwhile, then the new one appears in one paint.
+            Theme.SetRedraw(pnlMainContainer, false);
+            try
+            {
+                // Only one screen visible at a time: hide the others (cached forms and the dashboard).
+                pnlMainContainer.SuspendLayout();
+                foreach (Control c in pnlMainContainer.Controls)
+                    if (c != childForm) c.Visible = false;
+                if (firstVisit)
+                {
+                    childForm.TopLevel = false;
+                    childForm.FormBorderStyle = FormBorderStyle.None;
+                    childForm.Dock = DockStyle.Fill;
+                    pnlMainContainer.Controls.Add(childForm);
+                }
+                _activeChildForm = childForm;
+                pnlMainContainer.Tag = childForm;
+                childForm.BringToFront();
+                pnlMainContainer.ResumeLayout(true);
+
+                childForm.Show();
+            }
+            finally { Theme.SetRedraw(pnlMainContainer, true); }
+
+            // Cached screen: it is already drawn; reload its data right after it appears.
+            if (!firstVisit && childForm is IModuleScreen screen)
+                BeginInvoke(new Action(() => { if (!childForm.IsDisposed && childForm.Visible) screen.RefreshData(); }));
         }
+
 
         private void ShowDashboardHome()
         {
-            CloseActiveChildForm();
-
-            pnlMainContainer.Controls.Clear();
-            pnlMainContainer.Controls.Add(pnlDashboardHome);
+            // Cached module screens stay in the panel, hidden; only the dashboard is shown.
+            Theme.SetRedraw(pnlMainContainer, false);
+            pnlMainContainer.SuspendLayout();
+            if (!pnlMainContainer.Controls.Contains(pnlDashboardHome))
+                pnlMainContainer.Controls.Add(pnlDashboardHome);
+            foreach (Control c in pnlMainContainer.Controls)
+                if (c != pnlDashboardHome) c.Visible = false;
+            _activeChildForm = null;
             pnlDashboardHome.Dock = DockStyle.Fill;
+            pnlDashboardHome.Visible = true;
             pnlDashboardHome.BringToFront();
+            pnlMainContainer.ResumeLayout(true);
+            Theme.SetRedraw(pnlMainContainer, true);
 
             HighlightNavButton(btnNavDashboard);
             _ = LoadDashboardAsync();   // refresh live KPIs and today's table every time the dashboard is shown
@@ -245,8 +394,8 @@ namespace ClinicManagementSystem.Forms
             Action queue        = () => btnNavQueue_Click(this, EventArgs.Empty);
             Action reports      = () => btnNavReports_Click(this, EventArgs.Empty);
 
-            Color teal = Color.FromArgb(15, 118, 110), blue = Color.FromArgb(37, 99, 235),
-                  orange = Color.FromArgb(230, 126, 34), purple = Color.FromArgb(124, 58, 237);
+            Color teal = Theme.Primary, blue = Theme.Info,
+                  orange = Theme.Warning, purple = Theme.Success;
 
             if (IsAdmin)
             {
@@ -282,52 +431,57 @@ namespace ClinicManagementSystem.Forms
 
         private Control CreateActionCard((string title, string desc, Color color, Action open) a, int index, int count)
         {
+            // White card with a short accent bar beside the title; the "Open" button is a quiet outline in the accent colour.
             var card = new Panel
             {
-                BackColor = Color.White,
                 Dock = DockStyle.Fill,
-                Margin = new Padding(index == 0 ? 0 : 6, 0, index == count - 1 ? 0 : 6, 0),
+                Margin = new Padding(index == 0 ? 0 : Theme.S(this, 6), 0, index == count - 1 ? 0 : Theme.S(this, 6), 0),
+                Padding = new Padding(Theme.S(this, 28), Theme.S(this, 12), Theme.S(this, 16), Theme.S(this, 14)),
                 Cursor = Cursors.Hand
             };
-            var accent = new Panel { Dock = DockStyle.Top, Height = 4, BackColor = a.color };
+            Theme.MakeCard(card);
+            card.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (var path = Theme.RoundedRect(new RectangleF(Theme.S(this, 14), Theme.S(this, 16), Theme.S(this, 4), Theme.S(this, 20)), Theme.S(this, 2)))
+                using (var brush = new SolidBrush(a.color))
+                    e.Graphics.FillPath(brush, path);
+            };
             var title = new Label
             {
                 Text = a.title.Replace("&", "&&"),
-                Font = new Font("Segoe UI", 11.5F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(30, 41, 59),
+                Font = Theme.SectionTitle,
+                ForeColor = Theme.TextPrimary,
                 Dock = DockStyle.Top,
-                Height = 30,
-                Padding = new Padding(12, 8, 8, 0),
+                Height = Theme.S(this, 28),
+                TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true
             };
             var desc = new Label
             {
                 Text = a.desc,
-                Font = new Font("Segoe UI", 8.5F),
-                ForeColor = Color.FromArgb(100, 116, 139),
+                Font = Theme.Small,
+                ForeColor = Theme.TextMuted,
                 Dock = DockStyle.Fill,
-                Padding = new Padding(12, 4, 8, 0),
+                Padding = new Padding(0, Theme.S(this, 2), 0, 0),
                 AutoEllipsis = true
             };
             var open = new Button
             {
                 Text = "Open  >",
                 Dock = DockStyle.Bottom,
-                Height = 30,
-                FlatStyle = FlatStyle.Flat,
-                BackColor = a.color,
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                Cursor = Cursors.Hand,
-                UseVisualStyleBackColor = false
+                Height = Theme.S(this, 32)
             };
-            open.FlatAppearance.BorderSize = 0;
+            Theme.StyleOutlineButton(open, Theme.Surface, Theme.Blend(a.color, Color.Black, 0.85),
+                Theme.Blend(a.color, Theme.Surface, 0.35), Theme.Blend(a.color, Theme.Surface, 0.10),
+                Theme.Blend(a.color, Color.Black, 0.75));
+            open.Font = Theme.ButtonSmall;
+            Theme.RoundCorners(open, 6);
 
-            // Docking runs last-to-first: edges (accent, title, button) first, then desc fills the rest.
+            // Docking runs last-to-first: edges (title, button) first, then desc fills the rest.
             card.Controls.Add(desc);
             card.Controls.Add(open);
             card.Controls.Add(title);
-            card.Controls.Add(accent);
 
             EventHandler click = (s, e) => a.open();
             foreach (Control c in new Control[] { card, title, desc, open })
@@ -339,9 +493,9 @@ namespace ClinicManagementSystem.Forms
         private readonly AppointmentDAL _appointmentDal = new AppointmentDAL();
         private List<Appointment> _todayAppointments = new List<Appointment>();
         private bool _dashboardLoading;
-        private static readonly Font StatusFont = new Font("Segoe UI", 9F, FontStyle.Bold);
-        private static readonly Font NavFontBold = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-        private static readonly Font NavFontRegular = new Font("Segoe UI", 9.5F, FontStyle.Regular);
+        private static readonly Font StatusFont = Theme.GridCellBold;
+        private static readonly Font NavFontBold = Theme.BodySemibold;
+        private static readonly Font NavFontRegular = Theme.Body;
 
         private async Task LoadDashboardAsync()
         {
@@ -385,17 +539,7 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private static Color StatusColor(string status)
-        {
-            switch (status)
-            {
-                case Appointment.StatusWaiting:        return Color.FromArgb(230, 126, 34);
-                case Appointment.StatusInConsultation: return Color.FromArgb(37, 99, 235);
-                case Appointment.StatusCompleted:      return Color.FromArgb(22, 163, 74);
-                case Appointment.StatusCancelled:      return Color.FromArgb(192, 57, 43);
-                default:                               return Color.FromArgb(30, 41, 59);
-            }
-        }
+        private static Color StatusColor(string status) => Theme.StatusColor(status);
 
         /// <summary>Rows in the live queue open the Waiting Queue; everything else opens Appointments.</summary>
         private void dgvTodayOverview_CellDoubleClick(object sender, DataGridViewCellEventArgs e)
@@ -408,8 +552,8 @@ namespace ClinicManagementSystem.Forms
 
         private void HighlightNavButton(Button activeBtn)
         {
-            Color normalBack = Color.FromArgb(30, 41, 59);
-            Color activeBack = Color.FromArgb(15, 118, 110);
+            Color normalBack = Theme.Sidebar;
+            Color activeBack = Theme.Primary;
 
             Button[] navButtons = {
                 btnNavDashboard, btnNavDoctors, btnNavPatients,
@@ -421,6 +565,8 @@ namespace ClinicManagementSystem.Forms
                 if (b == null) continue;
                 bool active = b == activeBtn;
                 b.BackColor = active ? activeBack : normalBack;
+                b.ForeColor = active ? Color.White : Theme.SidebarText;
+                b.FlatAppearance.MouseOverBackColor = active ? Theme.PrimaryHover : Theme.SidebarHover;
                 b.Font = active ? NavFontBold : NavFontRegular;   // shared fonts: no new GDI object per click
             }
         }
@@ -433,28 +579,28 @@ namespace ClinicManagementSystem.Forms
         private void btnNavDoctors_Click(object sender, EventArgs e)
         {
             if (!EnsureAdmin("Doctors management")) return;
-            OpenChildForm(new FrmDoctors(), btnNavDoctors);
+            ShowModule("Doctors", () => new FrmDoctors(), btnNavDoctors);
         }
 
         private void btnNavPatients_Click(object sender, EventArgs e)
         {
-            OpenChildForm(new FrmPatients(_currentUser), btnNavPatients);
+            ShowModule("Patients", () => new FrmPatients(_currentUser), btnNavPatients);
         }
 
         private void btnNavAppointments_Click(object sender, EventArgs e)
         {
-            OpenChildForm(new FrmAppointments(), btnNavAppointments);
+            ShowModule("Appointments", () => new FrmAppointments(), btnNavAppointments);
         }
 
         private void btnNavQueue_Click(object sender, EventArgs e)
         {
-            OpenChildForm(new FrmWaitingQueue(_currentUser), btnNavQueue);
+            ShowModule("Queue", () => new FrmWaitingQueue(_currentUser), btnNavQueue);
         }
 
         private void btnNavReports_Click(object sender, EventArgs e)
         {
             if (!EnsureAdmin("Reports & Statistics")) return;
-            OpenChildForm(new FrmReports(), btnNavReports);
+            ShowModule("Reports", () => new FrmReports(), btnNavReports);
         }
 
         private void btnLogout_Click(object sender, EventArgs e)
@@ -481,11 +627,16 @@ namespace ClinicManagementSystem.Forms
 
         private bool _loggingOut = false;
 
+        /// <summary>Logout / close: dispose every cached module screen so the next login builds fresh ones.</summary>
         private void CloseActiveChildForm()
         {
-            if (_activeChildForm == null) return;
-            _activeChildForm.Close();
-            _activeChildForm.Dispose();
+            foreach (Form f in _moduleCache.Values)
+            {
+                if (f.IsDisposed) continue;
+                f.Close();
+                f.Dispose();
+            }
+            _moduleCache.Clear();
             _activeChildForm = null;
         }
 

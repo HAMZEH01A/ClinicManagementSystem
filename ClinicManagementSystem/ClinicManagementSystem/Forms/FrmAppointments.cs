@@ -8,13 +8,14 @@ using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
-    public partial class FrmAppointments : Form
+    public partial class FrmAppointments : Form, IModuleScreen
     {
-        private static readonly Font StatusFont = new Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
+        private static readonly Font StatusFont = Theme.GridCellBold;
 
         private readonly AppointmentDAL _dal = new AppointmentDAL();
         private BindingSource _bindingSource;
@@ -25,9 +26,88 @@ namespace ClinicManagementSystem.Forms
         private bool _suppressFilterEvents = false;
         private bool _isSelecting = false;
 
+        // Admin-only demo switch: makes the audit-log insert fail so the examiner can see tx.Rollback().
+        private CheckBox chkSimulateAuditFailure;
+
         public FrmAppointments()
         {
             InitializeComponent();
+            CreateRollbackDemoCheckBox();
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, pnlBooking);
+        }
+
+        // ── Look only: palette, card panel, grid and toolbar layout (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Background;
+            Padding = new Padding(Theme.S(this, 24), Theme.S(this, 4), Theme.S(this, 24), Theme.S(this, 20));
+
+            Theme.StyleInput(txtSearch, cmbFilterStatus, chkFilterDate, dtpFilterDate);
+            Theme.StyleSecondaryButton(btnResetFilter);
+            Theme.StylePrimaryButton(btnBookAppointment);
+            Theme.StyleDangerButton(btnCancelSelected);
+            Theme.StyleSecondaryButton(btnRefresh);
+            Theme.UseToolbarLayout(pnlTop, lblPageTitle, lblCount,
+                Theme.Field(lblSearchLbl, txtSearch, 220),
+                Theme.Field(lblStatusLbl, cmbFilterStatus, 160),
+                Theme.Field(chkFilterDate, dtpFilterDate, 130),
+                Theme.Item(btnResetFilter), Theme.Item(btnBookAppointment),
+                Theme.Item(btnCancelSelected), Theme.Item(btnRefresh));
+
+            Theme.StyleGrid(dgvAppointments);
+            Theme.AttachGridMessage(dgvAppointments, "No appointments found");
+            Theme.AttachStatusPills(dgvAppointments, colStatus.Name);
+            colPatientName.FillWeight = 130; colDoctorName.FillWeight = 130; colSpecialty.FillWeight = 100;
+            Action refitColumns = Theme.UseCompactColumns(dgvAppointments, colApptID, colDate, colTimeSlot, colStatus, colFee);
+
+            int gutter = Theme.S(this, 16);
+            // Small screens (e.g. 1366x768): narrower booking card and tighter cell padding,
+            // so every column, Fee included, fits without a horizontal scrollbar.
+            bool? narrowNow = null;
+            void FitToWidth()
+            {
+                bool narrow = ClientSize.Width < Theme.S(this, 1150);
+                if (narrow == narrowNow) return;
+                narrowNow = narrow;
+                pnlBooking.Width = Theme.S(this, narrow ? 290 : 340);
+                int pad = Theme.S(this, narrow ? 5 : 8);
+                dgvAppointments.DefaultCellStyle.Padding = new Padding(pad, 0, pad, 0);
+                dgvAppointments.ColumnHeadersDefaultCellStyle.Padding = new Padding(pad, 0, pad, 0);
+                refitColumns();
+            }
+            Resize += (s, e) => FitToWidth();
+            FitToWidth();
+            pnlBooking.Padding = Padding.Empty;
+            Theme.MakeCard(pnlBooking, gutter);
+            Theme.StyleInput(cmbPatient, cmbDoctor, dtpAppointmentDate, cmbTimeSlot, cmbStatus, txtNotes);
+            Theme.StylePrimaryButton(btnConfirmBooking);
+            Theme.StyleDangerButton(btnCancelBooking);
+            Theme.StyleSecondaryButton(btnClearBooking);
+            chkSimulateAuditFailure.Font = Theme.Small;
+            chkSimulateAuditFailure.ForeColor = Theme.Danger;
+            Theme.UseStackLayout(pnlBooking, gutter, lblBookingTitle,
+                new Control[] { lblPatientLbl, cmbPatient, lblDoctorLbl, cmbDoctor, lblDateLbl, dtpAppointmentDate,
+                                lblTimeLbl, cmbTimeSlot, lblStatusBookLbl, cmbStatus, lblNotesLbl, txtNotes },
+                new[] { btnConfirmBooking, btnCancelBooking, btnClearBooking },
+                chkSimulateAuditFailure);
+        }
+
+        // Created in code (not in the Designer), placed under the booking buttons.
+        private void CreateRollbackDemoCheckBox()
+        {
+            chkSimulateAuditFailure = new CheckBox
+            {
+                Text      = "Demo: simulate audit-log failure (tests Rollback)",
+                Font      = new Font("Segoe UI", 8.5F),
+                ForeColor = Theme.Danger,
+                Location  = new Point(btnConfirmBooking.Left, btnConfirmBooking.Bottom + 10),
+                Size      = new Size(285, 36),
+                Checked   = false,
+                Visible   = FrmLogin.CurrentUser?.IsAdmin == true,
+                TabIndex  = 9
+            };
+            pnlBooking.Controls.Add(chkSimulateAuditFailure);
         }
 
         private void FrmAppointments_Load(object sender, EventArgs e)
@@ -136,14 +216,18 @@ namespace ClinicManagementSystem.Forms
         }
 
         // ── Disconnected Access (SqlDataAdapter + DataTable + BindingSource) ──
-        private void LoadAppointments()
+        private int _loadAppointmentsVersion;   // newest load wins (fast typing in Search)
+
+        private async void LoadAppointments()
         {
+            int version = ++_loadAppointmentsVersion;
             string keyword = txtSearch.Text.Trim();
             string status = cmbFilterStatus.SelectedIndex > 0 ? cmbFilterStatus.SelectedItem.ToString() : null;
             DateTime? date = chkFilterDate.Checked ? dtpFilterDate.Value.Date : (DateTime?)null;
 
             lblCount.Text = "Loading...";
             UseWaitCursor = true;
+            Theme.SetGridLoading(dgvAppointments, true);
 
             string query = @"
                 SELECT a.AppointmentId,
@@ -165,19 +249,26 @@ namespace ClinicManagementSystem.Forms
 
             try
             {
-                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
-                using var cmd = new SqlCommand(query, conn);
+                // Query + Fill on a worker thread (same SQL and parameters); binding stays on the UI thread.
+                DataTable loaded = await Task.Run(() =>
+                {
+                    using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                    using var cmd = new SqlCommand(query, conn);
 
-                cmd.Parameters.Add("@kw", SqlDbType.NVarChar, 200).Value =
-                    string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword.Trim()}%";
-                cmd.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value =
-                    string.IsNullOrWhiteSpace(status) ? (object)DBNull.Value : status;
-                cmd.Parameters.Add("@date", SqlDbType.Date).Value =
-                    date.HasValue ? (object)date.Value.Date : DBNull.Value;
+                    cmd.Parameters.Add("@kw", SqlDbType.NVarChar, 200).Value =
+                        string.IsNullOrWhiteSpace(keyword) ? (object)DBNull.Value : $"%{keyword.Trim()}%";
+                    cmd.Parameters.Add("@status", SqlDbType.NVarChar, 20).Value =
+                        string.IsNullOrWhiteSpace(status) ? (object)DBNull.Value : status;
+                    cmd.Parameters.Add("@date", SqlDbType.Date).Value =
+                        date.HasValue ? (object)date.Value.Date : DBNull.Value;
 
-                using var adapter = new SqlDataAdapter(cmd);
-                _appointmentsTable = new DataTable();
-                adapter.Fill(_appointmentsTable);
+                    using var adapter = new SqlDataAdapter(cmd);
+                    var table = new DataTable();
+                    adapter.Fill(table);
+                    return table;
+                });
+                if (IsDisposed || version != _loadAppointmentsVersion) return;   // a newer load already started
+                _appointmentsTable = loaded;
 
                 _bindingSource = new BindingSource();
                 _bindingSource.DataSource = _appointmentsTable;
@@ -210,22 +301,15 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                UseWaitCursor = false;
+                if (version == _loadAppointmentsVersion && !IsDisposed)
+                {
+                    UseWaitCursor = false;
+                    Theme.SetGridLoading(dgvAppointments, false);
+                }
             }
         }
 
-        private static Color StatusColor(string status)
-        {
-            switch (status)
-            {
-                case Appointment.StatusScheduled:      return Color.FromArgb(41, 128, 185);
-                case Appointment.StatusWaiting:        return Color.FromArgb(230, 126, 34);
-                case Appointment.StatusInConsultation: return Color.FromArgb(15, 118, 110);
-                case Appointment.StatusCompleted:      return Color.FromArgb(39, 174, 96);
-                case Appointment.StatusCancelled:      return Color.FromArgb(192, 57, 43);
-                default:                               return Color.FromArgb(30, 41, 59);
-            }
-        }
+        private static Color StatusColor(string status) => Theme.StatusColor(status);
 
         private void txtSearch_TextChanged(object sender, EventArgs e)
         {
@@ -270,6 +354,13 @@ namespace ClinicManagementSystem.Forms
         }
 
         private void btnRefresh_Click(object sender, EventArgs e)
+        {
+            LoadLookups();
+            LoadAppointments();
+        }
+
+        // Revisit from the sidebar: same as the Refresh button (patients/doctors lists and appointments).
+        void IModuleScreen.RefreshData()
         {
             LoadLookups();
             LoadAppointments();
@@ -494,7 +585,21 @@ namespace ClinicManagementSystem.Forms
                 if (isNew)
                 {
                     // Executes inside a multi-step SqlTransaction with ClinicAuditLog
-                    int newId = _dal.Insert(appt, currentUser);
+                    bool simulateFailure = chkSimulateAuditFailure.Visible && chkSimulateAuditFailure.Checked;
+                    int newId;
+                    try
+                    {
+                        newId = _dal.Insert(appt, currentUser, simulateFailure);
+                    }
+                    catch (Exception ex) when (simulateFailure && ex.InnerException is SqlException sqlEx)
+                    {
+                        // The DAL already called tx.Rollback(): the appointment row from Command 1 is undone.
+                        MessageBox.Show("Audit log insert failed, so the transaction was rolled back. " +
+                                        "The appointment was NOT saved.\n\nSQL Server error " + sqlEx.Number + ": " + sqlEx.Message,
+                            "Transaction Rolled Back", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        LoadAppointments();   // grid shows no new row
+                        return;
+                    }
                     if (newId == 0)
                     {
                         MessageBox.Show("That slot was just taken by another booking. Please choose a different time.",

@@ -112,7 +112,7 @@ namespace ClinicManagementSystem.Services
                 }
                 catch (SocketException ex)
                 {
-                    try { listener.Stop(); } catch { /* already failed */ }
+                    try { listener.Stop(); } catch (Exception stopEx) { System.Diagnostics.Debug.WriteLine("[Socket] stop after failed start: " + stopEx.Message); }
                     error = ex.SocketErrorCode == SocketError.AddressAlreadyInUse
                         ? $"Port {port} is already in use (is another copy of the app open?)."
                         : $"Could not start notification server: {ex.Message}";
@@ -144,8 +144,8 @@ namespace ClinicManagementSystem.Services
 
             if (listener == null) return;
 
-            try { cts?.Cancel(); } catch (ObjectDisposedException) { }
-            try { listener.Stop(); } catch (SocketException) { }   // closes the socket -> frees the port
+            try { cts?.Cancel(); } catch (ObjectDisposedException ex) { System.Diagnostics.Debug.WriteLine("[Socket] cancel on shutdown: " + ex.Message); }
+            try { listener.Stop(); } catch (SocketException ex) { System.Diagnostics.Debug.WriteLine("[Socket] stop on shutdown: " + ex.Message); }   // closes the socket -> frees the port
             // The CTS is deliberately not disposed here: in-flight handlers may still be linking to its
             // token. It holds no unmanaged resources once cancelled, so the GC reclaims it safely.
         }
@@ -199,10 +199,10 @@ namespace ClinicManagementSystem.Services
                         }
                     }
                 }
-                catch (OperationCanceledException) { /* timed out or server stopping */ }
+                catch (OperationCanceledException ex) { System.Diagnostics.Debug.WriteLine("[Socket] client timed out or server stopping: " + ex.Message); }
                 catch (IOException ex)            { RaiseError("Connection dropped: " + ex.Message); }
                 catch (SocketException ex)        { RaiseError("Socket error: " + ex.Message); }
-                catch (ObjectDisposedException)   { /* server stopping */ }
+                catch (ObjectDisposedException ex) { System.Diagnostics.Debug.WriteLine("[Socket] server stopping: " + ex.Message); }
             }
         }
 
@@ -221,7 +221,7 @@ namespace ClinicManagementSystem.Services
         private static void RaiseError(string message)
         {
             try { ServerError?.Invoke(message); }
-            catch { /* never let error reporting throw */ }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[Socket] error handler threw: " + ex.Message); }   // never let error reporting throw
         }
 
         // ── Client ────────────────────────────────────────────────────────────

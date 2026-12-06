@@ -13,20 +13,15 @@ using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
 namespace ClinicManagementSystem.Forms
 {
-    public partial class FrmReports : Form
+    public partial class FrmReports : Form, IModuleScreen
     {
-        private static readonly Color Slate = Color.FromArgb(30, 41, 59);
-        private static readonly Color[] BarColors =
-        {
-            Color.FromArgb(15, 118, 110), Color.FromArgb(41, 128, 185),
-            Color.FromArgb(142, 68, 173), Color.FromArgb(230, 126, 34),
-            Color.FromArgb(39, 174, 96),  Color.FromArgb(192, 57, 43),
-            Color.FromArgb(52, 73, 94),   Color.FromArgb(241, 196, 15)
-        };
+        private static readonly Color Slate = Theme.TextPrimary;
+        private static readonly Color[] BarColors = Theme.ChartColors;
 
         private readonly AppointmentDAL _dal = new AppointmentDAL();
         private BindingSource _reportBindingSource;
@@ -34,13 +29,63 @@ namespace ClinicManagementSystem.Forms
         private DateTime _reportFrom, _reportTo;
         private bool _loading = false;
         private Font _headerRowFont;   // created once, disposed with the form
+        private DataSet _reportData;   // disconnected container of the report's DataTables
+        private Label lblKpiAvgFeeValue;   // 5th KPI card, created in code
 
         public FrmReports()
         {
             InitializeComponent();
+            CreateAverageFeeKpiCard();
             FormClosed += (s, e) => _headerRowFont?.Dispose();
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlChartCanvas, true);
+            Theme.BatchLayout(ApplyTheme, this, pnlTop, tlpKpiCards, tlpContent);
+        }
+
+        // ── Look only: toolbar, KPI cards, chart frame and grid (no behaviour) ──
+        private void ApplyTheme()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Background;
+            Padding = new Padding(Theme.S(this, 24), Theme.S(this, 4), Theme.S(this, 24), Theme.S(this, 20));
+
+            Theme.StyleInput(dtpFrom, dtpTo, cmbReportType);
+            Theme.StylePrimaryButton(btnGenerateReport);
+            Theme.StyleSecondaryButton(btnExport);
+            Theme.UseToolbarLayout(pnlTop, lblPageTitle, null,
+                Theme.Field(lblFromLbl, dtpFrom, 140),
+                Theme.Field(lblToLbl, dtpTo, 140),
+                Theme.Field(lblReportTypeLbl, cmbReportType, 230),
+                Theme.Item(btnGenerateReport), Theme.Item(btnExport));
+
+            Theme.StyleKpiStrip(tlpKpiCards, 100);
+            Theme.StyleKpiCard(pnlKpiAppt, lblKpiApptTitle, lblKpiApptValue, Theme.Primary, lblKpiApptIcon);
+            Theme.StyleKpiCard(pnlKpiRevenue, lblKpiRevTitle, lblKpiRevenueValue, Theme.Success, lblKpiRevIcon);
+            Theme.StyleKpiCard(pnlKpiSpec, lblKpiSpecTitle, lblKpiSpecValue, Theme.Info, lblKpiSpecIcon);
+            Theme.StyleKpiCard(pnlKpiAttend, lblKpiAttendTitle, lblKpiAttendValue, Theme.PrimaryHover, lblKpiAttendIcon);
+            var avgCard = (Panel)lblKpiAvgFeeValue.Parent;
+            Label avgIcon = avgCard.Controls.OfType<Label>().First(l => l.Text == "AVG");
+            Label avgTitle = avgCard.Controls.OfType<Label>().First(l => l.Text == "AVG FEE (COMPLETED)");
+            Theme.StyleKpiCard(avgCard, avgTitle, lblKpiAvgFeeValue, Theme.Warning, avgIcon);
+
+            tlpContent.BackColor = Theme.Background;
+            tlpContent.Padding = Padding.Empty;
+            pnlChartCanvas.Margin = new Padding(0, 0, Theme.S(this, 8), 0);
+            dgvReportBreakdown.Margin = new Padding(Theme.S(this, 8), 0, 0, 0);
+            pnlChartCanvas.BorderStyle = BorderStyle.None;
+            Theme.AddBorder(pnlChartCanvas);   // drawn after the chart's own Paint handler
+            Theme.StyleGrid(dgvReportBreakdown);
+            Theme.AttachGridMessage(dgvReportBreakdown, "No appointments in this date range");
+            // Give the breakdown table enough room for its four columns; on small screens it gets half.
+            void SplitContent()
+            {
+                bool narrow = tlpContent.Width < Theme.S(this, 1250);
+                tlpContent.ColumnStyles[0].Width = narrow ? 48F : 54F;
+                tlpContent.ColumnStyles[1].Width = narrow ? 52F : 46F;
+            }
+            tlpContent.SizeChanged += (s, e) => SplitContent();
+            SplitContent();
+            Theme.UseCompactColumns(dgvReportBreakdown, colBrkAppts, colBrkCompleted, colBrkRevenue);
         }
 
         private void pnlChartCanvas_Resize(object sender, EventArgs e) => pnlChartCanvas.Invalidate();
@@ -137,7 +182,26 @@ namespace ClinicManagementSystem.Forms
                         _report.Summary.RevenueEgp = Convert.ToDecimal(cmdRev.ExecuteScalar());
                     }
 
-                    // 2. Disconnected Access: SqlDataAdapter + DataTable + BindingSource for tabular records
+                    // AVG: average consultation fee of completed visits (returns NULL when there are none)
+                    string kpiAvgSql = @"
+                        SELECT AVG(CAST(d.ConsultationFee AS DECIMAL(10,2)))
+                        FROM   Appointments a
+                        JOIN   Doctors d ON d.DoctorId = a.DoctorId
+                        WHERE  a.Status = 'Completed' AND a.AppointmentDate BETWEEN @from AND @to;";
+                    using (var cmdAvg = new SqlCommand(kpiAvgSql, conn))
+                    {
+                        cmdAvg.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmdAvg.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                        object avg = cmdAvg.ExecuteScalar();
+                        _report.Summary.AverageFeeEgp = avg == null || avg == DBNull.Value
+                            ? (decimal?)null
+                            : Convert.ToDecimal(avg);
+                    }
+
+                    // 2. Disconnected Access: SqlDataAdapter + DataSet + BindingSource for tabular records.
+                    //    A DataSet is an in-memory container of several DataTables (disconnected from the
+                    //    database once filled). Each SqlDataAdapter below fills its own named table in it.
+                    var ds = new DataSet("ClinicReport");
                     string query = @"
                         SELECT d.DoctorId, d.FullName AS DoctorName, d.Specialty,
                                COUNT(a.AppointmentId)                                         AS Total,
@@ -157,8 +221,8 @@ namespace ClinicManagementSystem.Forms
 
                         using (var adapter = new SqlDataAdapter(cmd))
                         {
-                            DataTable rawDt = new DataTable();
-                            adapter.Fill(rawDt);
+                            adapter.Fill(ds, "DoctorBreakdown");
+                            DataTable rawDt = ds.Tables["DoctorBreakdown"];
 
                             _report.Doctors.Clear();
                             foreach (DataRow row in rawDt.Rows)
@@ -175,6 +239,22 @@ namespace ClinicManagementSystem.Forms
                             }
                         }
                     }
+
+                    // Second table in the same DataSet: appointments per status (feeds the "by Outcome" chart)
+                    string statusSql = @"
+                        SELECT Status, COUNT(1) AS Total
+                        FROM   Appointments
+                        WHERE  AppointmentDate BETWEEN @from AND @to
+                        GROUP  BY Status;";
+                    using (var cmdStatus = new SqlCommand(statusSql, conn))
+                    {
+                        cmdStatus.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                        cmdStatus.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                        using (var adapter = new SqlDataAdapter(cmdStatus))
+                            adapter.Fill(ds, "ByStatus");
+                    }
+
+                    _reportData = ds;
                 }
 
                 BindKpis(_report.Summary);
@@ -207,6 +287,43 @@ namespace ClinicManagementSystem.Forms
 
             var top = SpecialtyTotals().FirstOrDefault();
             lblKpiSpecValue.Text = top.Value > 0 ? top.Key : "—";
+
+            lblKpiAvgFeeValue.Text = s.AverageFeeEgp.HasValue ? s.AverageFeeEgp.Value.ToString("N2") + " EGP" : "—";
+        }
+
+        // 5th KPI card, built in code (not in the Designer) with the same look as the other four cards.
+        private void CreateAverageFeeKpiCard()
+        {
+            Color valColor = Color.FromArgb(230, 126, 34);
+            const AnchorStyles stretch = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+            var panel = new Panel { BackColor = Color.White, Margin = new Padding(4), Size = new Size(286, 66), Dock = DockStyle.Fill };
+            var iconLbl = new Label
+            {
+                Font = new Font("Segoe UI", 11F, FontStyle.Bold), ForeColor = valColor,
+                Location = new Point(10, 15), Size = new Size(45, 40), Text = "AVG"
+            };
+            var titleLbl = new Label
+            {
+                Font = new Font("Segoe UI", 7.5F, FontStyle.Bold), ForeColor = Color.Gray,
+                Location = new Point(60, 8), Size = new Size(220, 18), Anchor = stretch, AutoEllipsis = true,
+                Text = "AVG FEE (COMPLETED)"
+            };
+            lblKpiAvgFeeValue = new Label
+            {
+                Font = new Font("Segoe UI", 15F, FontStyle.Bold), ForeColor = valColor,
+                Location = new Point(60, 28), Size = new Size(220, 32), Anchor = stretch, AutoEllipsis = true,
+                Text = "—"
+            };
+            panel.Controls.AddRange(new Control[] { iconLbl, titleLbl, lblKpiAvgFeeValue });
+
+            tlpKpiCards.SuspendLayout();
+            tlpKpiCards.ColumnCount = 5;
+            tlpKpiCards.ColumnStyles.Clear();
+            for (int c = 0; c < 5; c++)
+                tlpKpiCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F));
+            tlpKpiCards.Controls.Add(panel, 4, 0);
+            tlpKpiCards.ResumeLayout();
         }
 
         // ── Disconnected Access: DataTable + BindingSource for Breakdown Grid ─
@@ -253,7 +370,7 @@ namespace ClinicManagementSystem.Forms
                 {
                     DataGridViewRow row = dgvReportBreakdown.Rows[i];
                     row.DefaultCellStyle.Font = _headerRowFont ??= new Font(dgvReportBreakdown.Font, FontStyle.Bold);
-                    row.DefaultCellStyle.BackColor = Color.FromArgb(226, 240, 238);
+                    row.DefaultCellStyle.BackColor = Theme.ReadOnlyBg;
                     row.DefaultCellStyle.ForeColor = Slate;
                 }
             }
@@ -282,13 +399,16 @@ namespace ClinicManagementSystem.Forms
                     return ("Doctor Workload (Appointments)", "Appointments", "Doctor", false,
                         doctors.Select(d => new KeyValuePair<string, double>(ShortDoctor(d.DoctorName), d.Appointments)).ToList());
                 case 3:
-                    var s = _report?.Summary ?? new ReportSummary();
-                    int open = s.TotalAppointments - s.Completed - s.Cancelled;
+                    // Read from the "ByStatus" DataTable inside the report DataSet
+                    var byStatus = _reportData?.Tables["ByStatus"]?.Rows.Cast<DataRow>().ToList() ?? new List<DataRow>();
+                    int completed = byStatus.Where(r => (string)r["Status"] == "Completed").Sum(r => Convert.ToInt32(r["Total"]));
+                    int cancelled = byStatus.Where(r => (string)r["Status"] == "Cancelled").Sum(r => Convert.ToInt32(r["Total"]));
+                    int open = byStatus.Sum(r => Convert.ToInt32(r["Total"])) - completed - cancelled;
                     return ("Appointments by Outcome", "Appointments", "Status", false,
                         new List<KeyValuePair<string, double>>
                         {
-                            new KeyValuePair<string, double>("Completed", s.Completed),
-                            new KeyValuePair<string, double>("Cancelled", s.Cancelled),
+                            new KeyValuePair<string, double>("Completed", completed),
+                            new KeyValuePair<string, double>("Cancelled", cancelled),
                             new KeyValuePair<string, double>("Open / Upcoming", open)
                         });
                 default:
@@ -438,6 +558,9 @@ namespace ClinicManagementSystem.Forms
         private void cmbReportType_SelectedIndexChanged(object sender, EventArgs e) => pnlChartCanvas.Invalidate();
 
         private void btnGenerateReport_Click(object sender, EventArgs e) => LoadReports();
+
+        // Revisit from the sidebar: same as Generate Report, with the dates already chosen.
+        void IModuleScreen.RefreshData() => LoadReports();
 
         private async void btnExport_Click(object sender, EventArgs e)
         {

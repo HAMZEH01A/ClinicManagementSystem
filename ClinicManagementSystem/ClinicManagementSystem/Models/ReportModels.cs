@@ -9,6 +9,8 @@ namespace ClinicManagementSystem.Models
         public int     Completed         { get; set; }
         public int     Cancelled         { get; set; }
         public decimal RevenueEgp        { get; set; }
+        /// <summary>AVG consultation fee of completed visits; null when there are none.</summary>
+        public decimal? AverageFeeEgp    { get; set; }
 
         /// <summary>Completed visits as a share of closed visits (completed + cancelled).</summary>
         public double AttendanceRate =>
