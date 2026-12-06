@@ -30,19 +30,9 @@ namespace ClinicManagementSystem.Forms
             Theme.BatchLayout(ApplyTheme, this, pnlSidebar, pnlHeader, pnlMainContainer, pnlDashboardHome, tlpDashKpis, tlpQuickActions);
         }
 
-        /// <summary>
-        /// WS_EX_COMPOSITED: Windows paints this window and all its children together in one
-        /// off-screen pass, so child controls never appear one by one.
-        /// </summary>
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x02000000;   // WS_EX_COMPOSITED
-                return cp;
-            }
-        }
+        // No WS_EX_COMPOSITED here on purpose: measured, it made a row click ~270 ms instead of ~20 ms
+        // and a window resize ~1.6 s instead of ~0.4 s (Windows repaints the whole window off-screen
+        // for every child move). Screen switches use a redraw freeze instead (see OpenChildForm).
 
         // ── Look only: sidebar, header and dashboard styling (no behaviour) ──
         private void ApplyTheme()
