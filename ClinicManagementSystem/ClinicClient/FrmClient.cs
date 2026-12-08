@@ -383,8 +383,8 @@ namespace ClinicClient
 
         private void AddHistory(HistoryKind kind, string text)
         {
-            bool atBottom = lstHistory.Items.Count == 0 ||
-                            lstHistory.TopIndex >= lstHistory.Items.Count - lstHistory.ClientSize.Height / Math.Max(1, lstHistory.ItemHeight) - 1;
+            int visible = (lstHistory.ClientSize.Height + lstHistory.ItemHeight - 1) / Math.Max(1, lstHistory.ItemHeight);
+            bool atBottom = lstHistory.Items.Count == 0 || lstHistory.TopIndex + visible >= lstHistory.Items.Count - 1;   // user hasn't scrolled up
             lstHistory.BeginUpdate();
             lstHistory.Items.Add(new HistoryEntry { Time = DateTime.Now, Kind = kind, Text = text });
             while (lstHistory.Items.Count > MaxHistory) lstHistory.Items.RemoveAt(0);

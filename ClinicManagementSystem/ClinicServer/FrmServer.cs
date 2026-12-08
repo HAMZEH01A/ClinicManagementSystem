@@ -385,13 +385,20 @@ namespace ClinicServer
 
         private void AddLog(string kind, string text)
         {
-            bool atBottom = lstLog.Items.Count == 0 ||
-                            lstLog.TopIndex >= lstLog.Items.Count - lstLog.ClientSize.Height / Math.Max(1, lstLog.ItemHeight) - 1;
+            bool atBottom = IsScrolledToEnd(lstLog);
             lstLog.BeginUpdate();
             lstLog.Items.Add(new LogEntry { Time = DateTime.Now, Kind = kind, Text = text });
             while (lstLog.Items.Count > MaxLogEntries) lstLog.Items.RemoveAt(0);
             lstLog.EndUpdate();
             if (atBottom) lstLog.TopIndex = lstLog.Items.Count - 1;   // follow new entries unless the user scrolled up
+        }
+
+        /// <summary>True when the last item is (at least partly) in view, i.e. the user hasn't scrolled up.</summary>
+        private static bool IsScrolledToEnd(ListBox list)
+        {
+            if (list.Items.Count == 0) return true;
+            int visible = (list.ClientSize.Height + list.ItemHeight - 1) / Math.Max(1, list.ItemHeight);   // partly visible rows count
+            return list.TopIndex + visible >= list.Items.Count - 1;
         }
 
         private static Color LogColor(string kind)
@@ -523,9 +530,9 @@ namespace ClinicServer
             btnStop.Location = new Point(btnStart.Right + S(10), btnStart.Top);
             List<string> lan = LocalLanAddresses();
             lblLanHint.Text = "Clients on this PC: 127.0.0.1\n" +
-                              (lan.Count > 0 ? "Other PCs: " + string.Join(", ", lan.Take(2)) + "  (Listen on 0.0.0.0)" : "No LAN adapter found");
+                              (lan.Count > 0 ? "From other PCs: " + lan[0] + "\n(choose 0.0.0.0 to allow the LAN)" : "No LAN adapter found");
             Theme.StyleLabelMuted(lblLanHint);
-            lblLanHint.Location = new Point(btnStop.Right + S(24), S(20));
+            lblLanHint.Location = new Point(btnStop.Right + S(24), S(8));
             btnStart.Click += btnStart_Click;
             btnStop.Click += btnStop_Click;
 
@@ -565,13 +572,12 @@ namespace ClinicServer
             dgvClients.Columns.Add("colIn", "In");
             dgvClients.Columns.Add("colOut", "Out");
             dgvClients.Columns[0].FillWeight = 180;
-            dgvClients.Columns[2].FillWeight = 130;
             foreach (DataGridViewColumn c in dgvClients.Columns) c.SortMode = DataGridViewColumnSortMode.NotSortable;
             AddToCard(clientsCard, dgvClients);
             Theme.StyleGrid(dgvClients);
             Theme.AttachGridMessage(dgvClients, "No terminals connected");
             Theme.SetGridLoading(dgvClients, false);
-            Theme.UseCompactColumns(dgvClients, dgvClients.Columns[1], dgvClients.Columns[3], dgvClients.Columns[4], dgvClients.Columns[5]);
+            Theme.UseCompactColumns(dgvClients, dgvClients.Columns[1], dgvClients.Columns[2], dgvClients.Columns[3], dgvClients.Columns[4], dgvClients.Columns[5]);
 
             // Broadcast
             Panel broadcastCard = Card("Broadcast Announcement");

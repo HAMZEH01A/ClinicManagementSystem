@@ -30,6 +30,7 @@ namespace ClinicManagementSystem.Forms
         private bool _busy = false;
 
         private readonly User _currentUser;
+        private Label lblHubStatus;          // result of the last live alert (sent / not sent), right of the buttons
 
         /// <summary>Doctors work the clinical side of the queue only (call, consult, complete).</summary>
         private bool IsDoctorView => _currentUser != null && _currentUser.IsDoctor;
@@ -82,6 +83,17 @@ namespace ClinicManagementSystem.Forms
                 Theme.SizeButtonToText(b, 96);
                 b.Margin = new Padding(0, 0, Theme.S(this, 10), 0);
             }
+            // Status line for the live alerts sent to the ClinicServer hub (Call Next / notify).
+            lblHubStatus = new Label
+            {
+                Name = "lblHubStatus",
+                AutoSize = true,
+                Font = Theme.Small,
+                ForeColor = Theme.TextMuted,
+                Margin = new Padding(Theme.S(this, 6), Theme.S(this, 9), 0, 0),
+                Text = ""
+            };
+            flpActions.Controls.Add(lblHubStatus);
             pnlTop.Height = lblPageTitle.Bottom + Theme.S(this, 14) + btnCallNext.Height + flpActions.Padding.Vertical;
 
             Theme.StyleKpiStrip(tlpQueueKpis, 100);
@@ -323,15 +335,23 @@ namespace ClinicManagementSystem.Forms
 
                 await LoadQueueAsync(a.AppointmentID);
 
-                // TCP client -> local server (FrmMain shows the live banner when it arrives)
-                var msg = new ClinicMessage(ClinicMessage.CallPatient, a.TicketLabel, a.PatientName, a.DoctorName);
-                var (sent, error) = await ClinicSocketService.SendAsync(msg);
-                if (!sent)
-                {
-                    MessageBox.Show($"{a.PatientName} is now In Consultation, but the live alert could not be sent:\n{error}",
-                        "Live Alert Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
+                // Live alert through the ClinicServer hub: it broadcasts CALL_PATIENT to every doctor room and
+                // waiting-room display. The schema has no room column; each doctor's consulting room is
+                // numbered by the doctor's ID (display-only convention). If the hub is offline the patient
+                // is still called (the database change above is done); the status line says so.
+                var (sent, info) = await ClinicSocketService.SendCallPatientAsync(
+                    a.TicketLabel, a.PatientName, a.DoctorName, $"Room {a.DoctorID}");
+                ShowHubStatus(sent
+                    ? $"Live alert: {a.TicketLabel} {a.PatientName} called. {info}"
+                    : $"{a.PatientName} is In Consultation. Live alert not sent: {info}", sent);
             });
+        }
+
+        private void ShowHubStatus(string text, bool ok)
+        {
+            if (IsDisposed) return;
+            lblHubStatus.Text = $"{DateTime.Now:HH:mm}  {text}";
+            lblHubStatus.ForeColor = ok ? Theme.Success : Theme.Warning;
         }
 
         /// <summary>In Consultation -> Completed.</summary>
@@ -368,14 +388,17 @@ namespace ClinicManagementSystem.Forms
 
             await RunActionAsync(async () =>
             {
-                var msg = new ClinicMessage(ClinicMessage.NotifyDoctor, a.TicketLabel, a.PatientName, a.DoctorName);
-                var (sent, error) = await ClinicSocketService.SendAsync(msg);
+                // A TEXT note through the hub: forwarded to the doctor-room terminals.
+                string ticket = string.IsNullOrEmpty(a.TicketLabel) ? "" : a.TicketLabel + " ";
+                var (sent, info) = await ClinicSocketService.SendNoteAsync(
+                    $"Reception alert for {a.DoctorName}: {ticket}{a.PatientName} is waiting.", a.DoctorName);
                 if (sent)
-                    MessageBox.Show($"Notification delivered to {a.DoctorName}'s workstation over TCP.",
+                    MessageBox.Show("Notification sent to the doctor-room terminals over TCP.\n" + info,
                         "Notification Sent", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 else
-                    MessageBox.Show("Notification could not be delivered:\n" + error,
+                    MessageBox.Show("Notification could not be delivered:\n" + info,
                         "Network Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ShowHubStatus(sent ? "Notification sent." : "Notification not sent: " + info, sent);
             });
         }
 

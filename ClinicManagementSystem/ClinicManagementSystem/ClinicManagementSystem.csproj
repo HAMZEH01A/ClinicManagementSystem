@@ -15,6 +15,11 @@
     <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
   </ItemGroup>
 
+  <!-- Hub protocol (message model + framing + client connection), shared with ClinicServer and ClinicClient. -->
+  <ItemGroup>
+    <ProjectReference Include="..\ClinicShared\ClinicShared.csproj" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Update="Database\ClinicManagementDB.sql">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

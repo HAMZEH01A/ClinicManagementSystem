@@ -9,6 +9,7 @@ using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
 using ClinicManagementSystem.Services;
 using ClinicManagementSystem.UI;
+using ClinicShared;
 
 namespace ClinicManagementSystem.Forms
 {
@@ -143,7 +144,7 @@ namespace ClinicManagementSystem.Forms
             lblCurrentDate.Text = DateTime.Now.ToString("dddd, MMMM dd, yyyy");
             timerClock.Start();
 
-            StartNotificationServer();
+            StartHubLink();
             ShowDashboardHome();
         }
 
@@ -229,62 +230,74 @@ namespace ClinicManagementSystem.Forms
             return false;
         }
 
-        // ── TCP live notifications ────────────────────────────────────────────
-        private void StartNotificationServer()
-        {
-            ClinicSocketService.MessageReceived += OnSocketMessage;
-            ClinicSocketService.ServerError += OnSocketError;
+        // ── Live alerts: reception client of the ClinicServer hub ──────────────
+        // The main app no longer listens on a port: ClinicServer is the only TCP server. This window keeps
+        // one persistent connection to it (reconnecting every 5 s while it is offline) for its lifetime.
+        private bool _hubStopped;
 
-            if (ClinicSocketService.Start(out string error))
+        private void StartHubLink()
+        {
+            ClinicSocketService.StateChanged += OnHubState;
+            ClinicSocketService.MessageReceived += OnHubMessage;
+            ShowHubState(ClinicSocketService.State, "● Connecting to live alerts…");
+            ClinicSocketService.Start($"Reception – {_currentUser?.Username ?? "desk"}");
+        }
+
+        /// <summary>Says BYE to the hub and stops reconnecting (logout / close).</summary>
+        private async Task StopHubLinkAsync()
+        {
+            if (_hubStopped) return;
+            _hubStopped = true;
+            ClinicSocketService.StateChanged -= OnHubState;
+            ClinicSocketService.MessageReceived -= OnHubMessage;
+            await ClinicSocketService.StopAsync();
+        }
+
+        // Both handlers run on a thread-pool thread (the hub link's receive loop): marshal first.
+        private void OnHubState(HubLinkState state, string text) =>
+            UiThread.RunOnUi(this, () => ShowHubState(state, text));
+
+        private void OnHubMessage(ClinicMessage msg) =>
+            UiThread.RunOnUi(this, () => ShowHubMessage(msg));
+
+        private void ShowHubState(HubLinkState state, string text)
+        {
+            lblNetStatus.Text = text;
+            switch (state)
             {
-                lblNetStatus.Text = $"● Live alerts: 127.0.0.1:{ClinicSocketService.Port}";
-                lblNetStatus.BackColor = Theme.SuccessTint;
-                lblNetStatus.ForeColor = Color.FromArgb(21, 128, 61);
+                case HubLinkState.Connected:
+                    lblNetStatus.BackColor = Theme.SuccessTint;
+                    lblNetStatus.ForeColor = Color.FromArgb(21, 128, 61);
+                    break;
+                case HubLinkState.Connecting:
+                    lblNetStatus.BackColor = Color.FromArgb(254, 243, 199);
+                    lblNetStatus.ForeColor = Color.FromArgb(146, 64, 14);
+                    break;
+                default:
+                    lblNetStatus.BackColor = Theme.ReadOnlyBg;
+                    lblNetStatus.ForeColor = Theme.TextMuted;
+                    break;
             }
-            else
+        }
+
+        private void ShowHubMessage(ClinicMessage msg)
+        {
+            switch (msg.Type)
             {
-                lblNetStatus.Text = "● Live alerts offline";
-                lblNetStatus.BackColor = Theme.DangerTint;
-                lblNetStatus.ForeColor = Theme.DangerHover;
-                ShowBanner("Live alerts unavailable: " + error, Theme.Danger);
+                case MessageTypes.ReadyForNext:
+                    ShowBanner($"►  {msg.From} is ready for the next patient   (click to dismiss)", Theme.Success);
+                    break;
+                case MessageTypes.CallPatient:   // a call made from another reception desk
+                    ShowBanner($"►  Now calling {msg.TicketNo} {msg.PatientName} to {msg.DoctorName}, {msg.Room}   (click to dismiss)", Theme.PrimaryHover);
+                    break;
+                case MessageTypes.Announcement:
+                    ShowBanner($"►  Announcement: {msg.Text}   (click to dismiss)", Theme.Info);
+                    break;
+                case MessageTypes.Text:
+                    ShowBanner($"►  {msg.From}: {msg.Text}   (click to dismiss)", Theme.Info);
+                    break;
+                // WELCOME, ACK, ERROR, CLIENT_LIST, BYE: handled by the link itself, nothing to show here.
             }
-        }
-
-        private void StopNotificationServer()
-        {
-            ClinicSocketService.MessageReceived -= OnSocketMessage;
-            ClinicSocketService.ServerError -= OnSocketError;
-            ClinicSocketService.Stop();
-        }
-
-        /// <summary>Runs on a thread-pool thread: marshal to the UI thread before touching controls.</summary>
-        private void OnSocketMessage(ClinicMessage msg)
-        {
-            RunOnUiThread(() =>
-            {
-                Color color = msg.Type == ClinicMessage.CallPatient
-                    ? Theme.PrimaryHover
-                    : Theme.Info;
-                ShowBanner("►  " + msg.ToBannerText() + "   (click to dismiss)", color);
-            });
-        }
-
-        private void OnSocketError(string message)
-        {
-            RunOnUiThread(() => System.Diagnostics.Debug.WriteLine("[ClinicSocket] " + message));
-        }
-
-        private void RunOnUiThread(Action action)
-        {
-            if (IsDisposed || Disposing || !IsHandleCreated) return;
-            try
-            {
-                BeginInvoke(new MethodInvoker(() =>
-                {
-                    if (!IsDisposed) action();
-                }));
-            }
-            catch (InvalidOperationException ex) { System.Diagnostics.Debug.WriteLine("[FrmMain] UI update skipped, form closing: " + ex.Message); }
         }
 
         private void ShowBanner(string text, Color backColor)
@@ -603,7 +616,7 @@ namespace ClinicManagementSystem.Forms
             ShowModule("Reports", () => new FrmReports(), btnNavReports);
         }
 
-        private void btnLogout_Click(object sender, EventArgs e)
+        private async void btnLogout_Click(object sender, EventArgs e)
         {
             DialogResult dr = MessageBox.Show(
                 "Are you sure you want to log out?",
@@ -616,9 +629,10 @@ namespace ClinicManagementSystem.Forms
                 // Release the TCP port and close this window properly; the next login starts a fresh FrmMain
                 // (previously the old FrmMain stayed hidden and its listener would block the new one).
                 _loggingOut = true;
+                btnLogout.Enabled = btnHeaderLogout.Enabled = false;
                 FrmLogin.ClearSession();
                 CloseActiveChildForm();
-                StopNotificationServer();   // frees port 5050 before the next FrmMain starts listening
+                await StopHubLinkAsync();   // BYE to the hub, so the next login's link starts fresh
                 FrmLogin login = new FrmLogin();
                 login.Show();
                 this.Close();
@@ -640,11 +654,18 @@ namespace ClinicManagementSystem.Forms
             _activeChildForm = null;
         }
 
-        private void FrmMain_FormClosing(object sender, FormClosingEventArgs e)
+        private async void FrmMain_FormClosing(object sender, FormClosingEventArgs e)
         {
+            if (!_hubStopped)
+            {
+                // Disconnect from the hub cleanly (BYE) before the window goes; then close for real.
+                e.Cancel = true;
+                await StopHubLinkAsync();
+                Close();
+                return;
+            }
             timerClock.Stop();
             timerBanner.Stop();
-            StopNotificationServer();   // graceful socket disposal: the port is never left locked
 
             CloseActiveChildForm();
 
