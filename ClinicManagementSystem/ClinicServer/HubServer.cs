@@ -355,11 +355,16 @@ namespace ClinicServer
                 return;
             }
 
-            session.Identify(name, msg.Role);
             int online;
-            lock (_clientsLock) online = _clients.Count(c => c.IsIdentified);
-            RaiseLog("Client Identified", $"{session.DisplayName} as {session.Role}");
+            lock (_clientsLock) online = _clients.Count(c => c.IsIdentified) + 1;   // + this terminal
+
+            // WELCOME must be the first message the terminal receives (HubConnection.ConnectAsync expects it).
+            // So it is sent while the session is still unidentified: broadcasts only target identified
+            // sessions, so another thread's CLIENT_LIST or CALL_PATIENT cannot overtake it. Only then
+            // does the session become a broadcast target, under the same lock the broadcasts snapshot with.
             await Reply(session, msg, MessageTypes.Welcome, $"Welcome, {name}. {online} terminal(s) online.").ConfigureAwait(false);
+            lock (_clientsLock) session.Identify(name, msg.Role);
+            RaiseLog("Client Identified", $"{session.DisplayName} as {session.Role}");
             RaiseClientsChanged();
             await BroadcastClientListAsync().ConfigureAwait(false);
         }
