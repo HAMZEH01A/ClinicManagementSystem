@@ -342,8 +342,9 @@ namespace ClinicManagementSystem.Forms
         }
 
         // ── CRUD: INSERT / UPDATE (Re-fill immediately) ───────────────────────
-        private void btnSave_Click(object sender, EventArgs e)
+        private async void btnSave_Click(object sender, EventArgs e)
         {
+            if (_actionRunning) return;
             if (!ValidateForm())
                 return;
 
@@ -356,64 +357,69 @@ namespace ClinicManagementSystem.Forms
             string workDays = txtWorkDays.Text.Trim();
             decimal fee = decimal.Parse(txtFee.Text.Trim());
 
-            btnSave.Enabled = false;
-            SetLoading(true, _isEditing ? "Updating doctor..." : "Saving doctor...");
+            bool isEditing = _isEditing;            // read on the UI thread, used by the worker
+            int doctorId = _editingDoctorId;
+            Action restoreButtons = DisableActions();
+            SetLoading(true, isEditing ? "Updating doctor..." : "Saving doctor...");
 
             try
             {
-                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
-                conn.Open();
-
-                if (_isEditing)
+                // The SQL runs on a worker thread (await Task.Run), so the window stays responsive;
+                // MessageBoxes and the grid reload below run on the UI thread again.
+                int rows = await Task.Run(() =>
                 {
-                    string updateSql = @"
-                        UPDATE Doctors SET
-                            FullName        = @name,
-                            Specialty       = @specialty,
-                            Phone           = @phone,
-                            Email           = @email,
-                            WorkingDays     = @days,
-                            ConsultationFee = @fee
-                        WHERE DoctorId = @id;";
+                    using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                    conn.Open();
 
-                    using var cmd = new SqlCommand(updateSql, conn);
-                    cmd.Parameters.Add("@name", SqlDbType.NVarChar, 100).Value = name;
-                    cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value = specialty;
-                    cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone;
-                    cmd.Parameters.Add("@email", SqlDbType.NVarChar, 100).Value = email;
-                    cmd.Parameters.Add("@days", SqlDbType.NVarChar, 100).Value = workDays;
-                    cmd.Parameters.Add("@fee", SqlDbType.Decimal).Value = fee;
-                    cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingDoctorId;
-                    int rows = cmd.ExecuteNonQuery();   // number of affected rows
-                    if (rows == 0)
+                    if (isEditing)
                     {
-                        MessageBox.Show("This record no longer exists. The list will be refreshed.",
-                            "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        LoadDoctors();
-                        return;
+                        string updateSql = @"
+                            UPDATE Doctors SET
+                                FullName        = @name,
+                                Specialty       = @specialty,
+                                Phone           = @phone,
+                                Email           = @email,
+                                WorkingDays     = @days,
+                                ConsultationFee = @fee
+                            WHERE DoctorId = @id;";
+
+                        using var cmd = new SqlCommand(updateSql, conn);
+                        cmd.Parameters.Add("@name", SqlDbType.NVarChar, 100).Value = name;
+                        cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value = specialty;
+                        cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone;
+                        cmd.Parameters.Add("@email", SqlDbType.NVarChar, 100).Value = email;
+                        cmd.Parameters.Add("@days", SqlDbType.NVarChar, 100).Value = workDays;
+                        cmd.Parameters.Add("@fee", SqlDbType.Decimal).Value = fee;
+                        cmd.Parameters.Add("@id", SqlDbType.Int).Value = doctorId;
+                        return cmd.ExecuteNonQuery();   // number of affected rows
                     }
+                    else
+                    {
+                        string insertSql = @"
+                            INSERT INTO Doctors (FullName, Specialty, Phone, Email, WorkingDays, ConsultationFee)
+                            VALUES (@name, @specialty, @phone, @email, @days, @fee);";
 
-                    MessageBox.Show("Doctor record updated successfully!", "Success",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                else
+                        using var cmd = new SqlCommand(insertSql, conn);
+                        cmd.Parameters.Add("@name", SqlDbType.NVarChar, 100).Value = name;
+                        cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value = specialty;
+                        cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone;
+                        cmd.Parameters.Add("@email", SqlDbType.NVarChar, 100).Value = email;
+                        cmd.Parameters.Add("@days", SqlDbType.NVarChar, 100).Value = workDays;
+                        cmd.Parameters.Add("@fee", SqlDbType.Decimal).Value = fee;
+                        return cmd.ExecuteNonQuery();
+                    }
+                });
+                if (IsDisposed) return;
+
+                if (isEditing && rows == 0)
                 {
-                    string insertSql = @"
-                        INSERT INTO Doctors (FullName, Specialty, Phone, Email, WorkingDays, ConsultationFee)
-                        VALUES (@name, @specialty, @phone, @email, @days, @fee);";
-
-                    using var cmd = new SqlCommand(insertSql, conn);
-                    cmd.Parameters.Add("@name", SqlDbType.NVarChar, 100).Value = name;
-                    cmd.Parameters.Add("@specialty", SqlDbType.NVarChar, 80).Value = specialty;
-                    cmd.Parameters.Add("@phone", SqlDbType.NVarChar, 15).Value = phone;
-                    cmd.Parameters.Add("@email", SqlDbType.NVarChar, 100).Value = email;
-                    cmd.Parameters.Add("@days", SqlDbType.NVarChar, 100).Value = workDays;
-                    cmd.Parameters.Add("@fee", SqlDbType.Decimal).Value = fee;
-                    cmd.ExecuteNonQuery();
-
-                    MessageBox.Show("Doctor registered successfully!", "Success",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("This record no longer exists. The list will be refreshed.",
+                        "Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    LoadDoctors();
+                    return;
                 }
+                MessageBox.Show(isEditing ? "Doctor record updated successfully!" : "Doctor registered successfully!", "Success",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
 
                 // Re-fill and rebind DataTable / BindingSource immediately
                 LoadDoctors();
@@ -430,15 +436,19 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                btnSave.Enabled = true;
-                SetLoading(false);
+                if (!IsDisposed)
+                {
+                    restoreButtons();
+                    btnSave.Enabled = true;
+                    SetLoading(false);
+                }
             }
         }
 
         // ── CRUD: DELETE (Re-fill immediately) ─────────────────────────────────
-        private void btnDelete_Click(object sender, EventArgs e)
+        private async void btnDelete_Click(object sender, EventArgs e)
         {
-            if (_editingDoctorId == 0) return;
+            if (_actionRunning || _editingDoctorId == 0) return;
 
             DialogResult confirm = MessageBox.Show(
                 $"Are you sure you want to remove '{txtName.Text}' from doctors?",
@@ -448,18 +458,23 @@ namespace ClinicManagementSystem.Forms
 
             if (confirm != DialogResult.Yes) return;
 
+            int doctorId = _editingDoctorId;
             SetLoading(true, "Deleting doctor...");
-            btnDelete.Enabled = false;
+            Action restoreButtons = DisableActions();
 
             try
             {
-                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
-                conn.Open();
+                int rows = await Task.Run(() =>
+                {
+                    using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                    conn.Open();
 
-                string deleteSql = "DELETE FROM Doctors WHERE DoctorId = @id;";
-                using var cmd = new SqlCommand(deleteSql, conn);
-                cmd.Parameters.Add("@id", SqlDbType.Int).Value = _editingDoctorId;
-                int rows = cmd.ExecuteNonQuery();   // number of affected rows
+                    string deleteSql = "DELETE FROM Doctors WHERE DoctorId = @id;";
+                    using var cmd = new SqlCommand(deleteSql, conn);
+                    cmd.Parameters.Add("@id", SqlDbType.Int).Value = doctorId;
+                    return cmd.ExecuteNonQuery();   // number of affected rows
+                });
+                if (IsDisposed) return;
                 if (rows == 0)
                 {
                     MessageBox.Show("This record no longer exists. The list will be refreshed.",
@@ -485,9 +500,34 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                btnDelete.Enabled = true;
-                SetLoading(false);
+                if (!IsDisposed)
+                {
+                    restoreButtons();
+                    btnDelete.Enabled = true;
+                    SetLoading(false);
+                }
             }
+        }
+
+        // ── Action buttons while a database call runs ─────────────────────────
+        private bool _actionRunning;
+
+        /// <summary>
+        /// Disables the action buttons while a save / delete runs on a worker thread (no double clicks,
+        /// no second action meanwhile). Returns the action that puts back their previous states; callers
+        /// run it in finally.
+        /// </summary>
+        private Action DisableActions()
+        {
+            _actionRunning = true;
+            Button[] buttons = { btnSave, btnDelete, btnNew, btnCancel };
+            bool[] wasEnabled = Array.ConvertAll(buttons, b => b.Enabled);
+            foreach (Button b in buttons) b.Enabled = false;
+            return () =>
+            {
+                for (int i = 0; i < buttons.Length; i++) buttons[i].Enabled = wasEnabled[i];
+                _actionRunning = false;
+            };
         }
 
         private void btnRefresh_Click(object sender, EventArgs e)

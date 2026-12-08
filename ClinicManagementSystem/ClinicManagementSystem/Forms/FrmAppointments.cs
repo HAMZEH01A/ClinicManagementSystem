@@ -448,8 +448,9 @@ namespace ClinicManagementSystem.Forms
         }
 
         // ── Cancel / Delete Selected ──────────────────────────────────────────
-        private void btnCancelSelected_Click(object sender, EventArgs e)
+        private async void btnCancelSelected_Click(object sender, EventArgs e)
         {
+            if (_actionRunning) return;
             DataRowView row = CurrentDataRow;
             if (row == null)
             {
@@ -462,16 +463,18 @@ namespace ClinicManagementSystem.Forms
             string status = row["Status"].ToString();
             string displayCode = row["DisplayCode"].ToString();
 
-            btnCancelSelected.Enabled = false;
+            Action restoreButtons = DisableActions();
             try
             {
+                // Each DAL call runs on a worker thread (await Task.Run); MessageBoxes and the reload stay on the UI thread.
                 if (status == Appointment.StatusCancelled)
                 {
                     if (MessageBox.Show($"Permanently delete cancelled appointment {displayCode} for {row["PatientName"]}?",
                             "Confirm Delete", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                         return;
 
-                    bool deleted = _dal.DeleteCancelled(apptId);
+                    bool deleted = await Task.Run(() => _dal.DeleteCancelled(apptId));
+                    if (IsDisposed) return;
                     MessageBox.Show(deleted ? "Appointment record deleted." : "The record could not be deleted.",
                         "Delete", MessageBoxButtons.OK, deleted ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
@@ -482,7 +485,9 @@ namespace ClinicManagementSystem.Forms
                             "Confirm Cancel", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                         return;
 
-                    bool cancelled = _dal.Cancel(apptId, FrmLogin.CurrentUser?.Username ?? "System");
+                    string user = FrmLogin.CurrentUser?.Username ?? "System";
+                    bool cancelled = await Task.Run(() => _dal.Cancel(apptId, user));
+                    if (IsDisposed) return;
                     MessageBox.Show(cancelled ? "Appointment marked as Cancelled." : "Only active appointments can be cancelled.",
                         "Cancel", MessageBoxButtons.OK, cancelled ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
@@ -501,13 +506,18 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                UpdateCancelButton(CurrentDataRow);
+                if (!IsDisposed)
+                {
+                    restoreButtons();
+                    UpdateCancelButton(CurrentDataRow);
+                }
             }
         }
 
         // ── Book / Update with SqlTransaction ─────────────────────────────────
-        private void btnConfirmBooking_Click(object sender, EventArgs e)
+        private async void btnConfirmBooking_Click(object sender, EventArgs e)
         {
+            if (_actionRunning) return;
             // Pre-Database Input Validation
             if (!(cmbPatient.SelectedItem is ComboItem patient) || !(cmbDoctor.SelectedItem is ComboItem doctor))
             {
@@ -557,21 +567,28 @@ namespace ClinicManagementSystem.Forms
                     return;
             }
 
-            btnConfirmBooking.Enabled = false;
+            Action restoreButtons = DisableActions();
             UseWaitCursor = true;
             try
             {
+                // Each DAL call runs on a worker thread (await Task.Run); MessageBoxes and the reload stay on the UI thread.
                 // Connected Access: Check for conflicts using ExecuteScalar
                 if (active)
                 {
-                    if (_dal.DoctorHasConflict(appt.DoctorID, appt.AppointmentDate, appt.TimeSlot, appt.AppointmentID))
+                    bool doctorBusy = await Task.Run(() =>
+                        _dal.DoctorHasConflict(appt.DoctorID, appt.AppointmentDate, appt.TimeSlot, appt.AppointmentID));
+                    if (IsDisposed) return;
+                    if (doctorBusy)
                     {
                         MessageBox.Show($"{doctor.Text} already has an active appointment on " +
                                         $"{appt.AppointmentDate:yyyy-MM-dd} at {appt.TimeSlot}.\n\nPlease choose another time slot or date.",
                             "Double Booking", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
-                    if (_dal.PatientHasConflict(appt.PatientID, appt.AppointmentDate, appt.TimeSlot, appt.AppointmentID))
+                    bool patientBusy = await Task.Run(() =>
+                        _dal.PatientHasConflict(appt.PatientID, appt.AppointmentDate, appt.TimeSlot, appt.AppointmentID));
+                    if (IsDisposed) return;
+                    if (patientBusy)
                     {
                         MessageBox.Show($"This patient already has another appointment on " +
                                         $"{appt.AppointmentDate:yyyy-MM-dd} at {appt.TimeSlot}.",
@@ -589,10 +606,11 @@ namespace ClinicManagementSystem.Forms
                     int newId;
                     try
                     {
-                        newId = _dal.Insert(appt, currentUser, simulateFailure);
+                        newId = await Task.Run(() => _dal.Insert(appt, currentUser, simulateFailure));
                     }
                     catch (Exception ex) when (simulateFailure && ex.InnerException is SqlException sqlEx)
                     {
+                        if (IsDisposed) return;
                         // The DAL already called tx.Rollback(): the appointment row from Command 1 is undone.
                         MessageBox.Show("Audit log insert failed, so the transaction was rolled back. " +
                                         "The appointment was NOT saved.\n\nSQL Server error " + sqlEx.Number + ": " + sqlEx.Message,
@@ -600,6 +618,7 @@ namespace ClinicManagementSystem.Forms
                         LoadAppointments();   // grid shows no new row
                         return;
                     }
+                    if (IsDisposed) return;
                     if (newId == 0)
                     {
                         MessageBox.Show("That slot was just taken by another booking. Please choose a different time.",
@@ -612,7 +631,8 @@ namespace ClinicManagementSystem.Forms
                 }
                 else
                 {
-                    bool updated = _dal.Update(appt);
+                    bool updated = await Task.Run(() => _dal.Update(appt));
+                    if (IsDisposed) return;
                     if (!updated)
                     {
                         MessageBox.Show("The appointment could not be updated: the slot is taken or the record no longer exists.",
@@ -637,9 +657,34 @@ namespace ClinicManagementSystem.Forms
             }
             finally
             {
-                btnConfirmBooking.Enabled = true;
-                UseWaitCursor = false;
+                if (!IsDisposed)
+                {
+                    restoreButtons();
+                    btnConfirmBooking.Enabled = true;
+                    UseWaitCursor = false;
+                }
             }
+        }
+
+        // ── Action buttons while a database call runs ─────────────────────────
+        private bool _actionRunning;
+
+        /// <summary>
+        /// Disables the action buttons while a booking / cancel / delete runs on a worker thread (no double
+        /// clicks, no second action meanwhile). Returns the action that puts back their previous states;
+        /// callers run it in finally.
+        /// </summary>
+        private Action DisableActions()
+        {
+            _actionRunning = true;
+            Button[] buttons = { btnConfirmBooking, btnCancelSelected, btnBookAppointment, btnClearBooking, btnCancelBooking };
+            bool[] wasEnabled = Array.ConvertAll(buttons, b => b.Enabled);
+            foreach (Button b in buttons) b.Enabled = false;
+            return () =>
+            {
+                for (int i = 0; i < buttons.Length; i++) buttons[i].Enabled = wasEnabled[i];
+                _actionRunning = false;
+            };
         }
 
         private static bool WorksOn(string workingDays, DayOfWeek day)
