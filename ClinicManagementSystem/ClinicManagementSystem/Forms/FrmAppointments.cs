@@ -110,7 +110,7 @@ namespace ClinicManagementSystem.Forms
             pnlBooking.Controls.Add(chkSimulateAuditFailure);
         }
 
-        private void FrmAppointments_Load(object sender, EventArgs e)
+        private async void FrmAppointments_Load(object sender, EventArgs e)
         {
             if (DesignMode) return;
 
@@ -124,7 +124,8 @@ namespace ClinicManagementSystem.Forms
             dtpFilterDate.MaxDate = new DateTime(2035, 12, 31);
             dtpFilterDate.Value = DateTime.Today;
 
-            LoadLookups();
+            await LoadLookupsAsync();   // never throws; dropdowns are filled before the grid can be selected
+            if (IsDisposed) return;
             SetNewBookingMode();
             LoadAppointments();
         }
@@ -143,58 +144,79 @@ namespace ClinicManagementSystem.Forms
         }
 
         // ── Connected Access: SqlDataReader for populating ComboBox lookups ───
-        private void LoadLookups()
+        private int _loadLookupsVersion;   // newest load wins (e.g. Refresh pressed twice)
+
+        /// <summary>
+        /// Reads the doctors and patients on a worker thread (await Task.Run), then fills the two dropdowns
+        /// and _doctors on the UI thread in one step. Never throws: errors are shown to the user here.
+        /// </summary>
+        private async Task LoadLookupsAsync()
         {
+            int version = ++_loadLookupsVersion;
             try
             {
-                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
-                conn.Open();
+                var (doctors, patients) = await Task.Run(() =>
+                {
+                    var docs = new List<Doctor>();
+                    var pats = new List<ComboItem>();
+                    using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                    conn.Open();
 
-                // 1. Doctors lookup
-                _doctors.Clear();
+                    // 1. Doctors lookup
+                    string docSql = "SELECT DoctorId, FullName, Specialty, WorkingDays, ConsultationFee FROM Doctors ORDER BY FullName ASC;";
+                    using (var cmd = new SqlCommand(docSql, conn))
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            int id = reader.GetInt32(0);
+                            string name = reader.GetString(1);
+                            string spec = reader.GetString(2);
+                            string days = reader.IsDBNull(3) ? "" : reader.GetString(3);
+                            decimal fee = reader.GetDecimal(4);
+
+                            docs.Add(new Doctor { DoctorID = id, FullName = name, Specialty = spec, WorkingDays = days, ConsultationFee = fee });
+                        }
+                    }
+
+                    // 2. Patients lookup
+                    string patSql = "SELECT PatientId, FullName, Phone FROM Patients ORDER BY FullName ASC;";
+                    using (var cmd = new SqlCommand(patSql, conn))
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            int id = reader.GetInt32(0);
+                            string name = reader.GetString(1);
+                            string phone = reader.GetString(2);
+                            pats.Add(new ComboItem(id, $"{name} ({phone})"));
+                        }
+                    }
+                    return (docs, pats);
+                });
+                if (IsDisposed || version != _loadLookupsVersion) return;   // closed, or a newer load started
+
+                // Back on the UI thread: fill the controls
+                _doctors = doctors;
                 cmbDoctor.BeginUpdate();
                 cmbDoctor.Items.Clear();
-                string docSql = "SELECT DoctorId, FullName, Specialty, WorkingDays, ConsultationFee FROM Doctors ORDER BY FullName ASC;";
-                using (var cmd = new SqlCommand(docSql, conn))
-                using (var reader = cmd.ExecuteReader())
-                {
-                    while (reader.Read())
-                    {
-                        int id = reader.GetInt32(0);
-                        string name = reader.GetString(1);
-                        string spec = reader.GetString(2);
-                        string days = reader.IsDBNull(3) ? "" : reader.GetString(3);
-                        decimal fee = reader.GetDecimal(4);
-
-                        _doctors.Add(new Doctor { DoctorID = id, FullName = name, Specialty = spec, WorkingDays = days, ConsultationFee = fee });
-                        cmbDoctor.Items.Add(new ComboItem(id, $"{name} - {spec}"));
-                    }
-                }
+                foreach (Doctor d in doctors)
+                    cmbDoctor.Items.Add(new ComboItem(d.DoctorID, $"{d.FullName} - {d.Specialty}"));
                 cmbDoctor.EndUpdate();
 
-                // 2. Patients lookup
                 cmbPatient.BeginUpdate();
                 cmbPatient.Items.Clear();
-                string patSql = "SELECT PatientId, FullName, Phone FROM Patients ORDER BY FullName ASC;";
-                using (var cmd = new SqlCommand(patSql, conn))
-                using (var reader = cmd.ExecuteReader())
-                {
-                    while (reader.Read())
-                    {
-                        int id = reader.GetInt32(0);
-                        string name = reader.GetString(1);
-                        string phone = reader.GetString(2);
-                        cmbPatient.Items.Add(new ComboItem(id, $"{name} ({phone})"));
-                    }
-                }
+                foreach (ComboItem p in patients) cmbPatient.Items.Add(p);
                 cmbPatient.EndUpdate();
             }
             catch (SqlException ex)
             {
+                if (IsDisposed) return;
                 HandleSqlException(ex, "Loading Lookups");
             }
             catch (Exception ex)
             {
+                if (IsDisposed) return;
                 MessageBox.Show("Could not load doctors and patients:\n" + DatabaseHelper.FriendlyMessage(ex),
                     "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
@@ -353,16 +375,16 @@ namespace ClinicManagementSystem.Forms
             LoadAppointments();
         }
 
-        private void btnRefresh_Click(object sender, EventArgs e)
-        {
-            LoadLookups();
-            LoadAppointments();
-        }
+        private async void btnRefresh_Click(object sender, EventArgs e) => await RefreshAllAsync();
 
         // Revisit from the sidebar: same as the Refresh button (patients/doctors lists and appointments).
-        void IModuleScreen.RefreshData()
+        async void IModuleScreen.RefreshData() => await RefreshAllAsync();
+
+        /// <summary>Lookups first (as before), then the grid. Never throws: both loads handle their own errors.</summary>
+        private async Task RefreshAllAsync()
         {
-            LoadLookups();
+            await LoadLookupsAsync();
+            if (IsDisposed) return;
             LoadAppointments();
         }
 

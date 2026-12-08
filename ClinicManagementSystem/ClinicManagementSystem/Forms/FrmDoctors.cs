@@ -64,17 +64,15 @@ namespace ClinicManagementSystem.Forms
                 new[] { btnSave, btnDelete, btnCancel });
         }
 
-        private void FrmDoctors_Load(object sender, EventArgs e)
+        private async void FrmDoctors_Load(object sender, EventArgs e)
         {
             if (DesignMode) return;
 
             ConfigureGridColumns();
+            LoadDoctors();   // the one first load of the list
             // Fill the lookups without the filter's change handler, which would load the list a
-            // second time (the explicit LoadDoctors() below is the one first load).
-            cmbFilterSpecialty.SelectedIndexChanged -= cmbFilterSpecialty_SelectedIndexChanged;
-            LoadSpecialtiesLookup();
-            cmbFilterSpecialty.SelectedIndexChanged += cmbFilterSpecialty_SelectedIndexChanged;
-            LoadDoctors();
+            // second time (the LoadDoctors() above is the one first load).
+            await LoadSpecialtiesLookupAsync(suppressFilterEvent: true);   // never throws
         }
 
         private void ConfigureGridColumns()
@@ -159,40 +157,68 @@ namespace ClinicManagementSystem.Forms
             }
         }
 
-        private void LoadSpecialtiesLookup()
+        private int _loadSpecialtiesVersion;   // newest load wins
+
+        /// <summary>
+        /// Reads the specialties on a worker thread (await Task.Run), then fills both specialty dropdowns on
+        /// the UI thread. With suppressFilterEvent the filter's change handler is detached while the filter
+        /// list is refilled. Never throws: an error is logged and the lists stay as they were.
+        /// </summary>
+        private async Task LoadSpecialtiesLookupAsync(bool suppressFilterEvent = false)
         {
+            int version = ++_loadSpecialtiesVersion;
             try
             {
-                using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
-                conn.Open();
-                using var cmd = new SqlCommand("SELECT DISTINCT Specialty FROM Doctors ORDER BY Specialty;", conn);
-                using var reader = cmd.ExecuteReader();
-
-                cmbFilterSpecialty.Items.Clear();
-                cmbFilterSpecialty.Items.Add("All Specialties");
-
-                cmbSpecialty.Items.Clear();
-                string[] defaults = {
-                    "Cardiology", "Dermatology", "Endocrinology", "Gastroenterology",
-                    "General Practice", "Gynecology", "Internal Medicine", "Neurology",
-                    "Oncology", "Ophthalmology", "Orthopedics", "Pediatrics",
-                    "Psychiatry", "Pulmonology", "Radiology", "Urology"
-                };
-                foreach (var d in defaults) cmbSpecialty.Items.Add(d);
-
-                while (reader.Read())
+                List<string> specialties = await Task.Run(() =>
                 {
-                    string spec = reader.GetString(0);
-                    cmbFilterSpecialty.Items.Add(spec);
-                    if (cmbSpecialty.FindStringExact(spec) < 0)
-                        cmbSpecialty.Items.Add(spec);
+                    var list = new List<string>();
+                    using var conn = new SqlConnection(DatabaseHelper.ConnectionString);
+                    conn.Open();
+                    using var cmd = new SqlCommand("SELECT DISTINCT Specialty FROM Doctors ORDER BY Specialty;", conn);
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read()) list.Add(reader.GetString(0));
+                    return list;
+                });
+                if (IsDisposed || version != _loadSpecialtiesVersion) return;   // closed, or a newer load started
+
+                // Back on the UI thread: fill the controls
+                if (suppressFilterEvent) cmbFilterSpecialty.SelectedIndexChanged -= cmbFilterSpecialty_SelectedIndexChanged;
+                try
+                {
+                    FillSpecialtyLists(specialties);
                 }
-                cmbFilterSpecialty.SelectedIndex = 0;
+                finally
+                {
+                    if (suppressFilterEvent) cmbFilterSpecialty.SelectedIndexChanged += cmbFilterSpecialty_SelectedIndexChanged;
+                }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("Specialty load error: " + ex.Message);
             }
+        }
+
+        private void FillSpecialtyLists(List<string> specialties)
+        {
+            cmbFilterSpecialty.Items.Clear();
+            cmbFilterSpecialty.Items.Add("All Specialties");
+
+            cmbSpecialty.Items.Clear();
+            string[] defaults = {
+                "Cardiology", "Dermatology", "Endocrinology", "Gastroenterology",
+                "General Practice", "Gynecology", "Internal Medicine", "Neurology",
+                "Oncology", "Ophthalmology", "Orthopedics", "Pediatrics",
+                "Psychiatry", "Pulmonology", "Radiology", "Urology"
+            };
+            foreach (var d in defaults) cmbSpecialty.Items.Add(d);
+
+            foreach (string spec in specialties)
+            {
+                cmbFilterSpecialty.Items.Add(spec);
+                if (cmbSpecialty.FindStringExact(spec) < 0)
+                    cmbSpecialty.Items.Add(spec);
+            }
+            cmbFilterSpecialty.SelectedIndex = 0;
         }
 
         private void txtSearch_TextChanged(object sender, EventArgs e)
@@ -421,9 +447,11 @@ namespace ClinicManagementSystem.Forms
                 MessageBox.Show(isEditing ? "Doctor record updated successfully!" : "Doctor registered successfully!", "Success",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
 
-                // Re-fill and rebind DataTable / BindingSource immediately
+                // Re-fill the specialty lists, then rebind DataTable / BindingSource (same order of
+                // effects as before: the lists are filled before the reloaded grid resets the form)
+                await LoadSpecialtiesLookupAsync();
+                if (IsDisposed) return;
                 LoadDoctors();
-                LoadSpecialtiesLookup();
             }
             catch (SqlException ex)
             {
