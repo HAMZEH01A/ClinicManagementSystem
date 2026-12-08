@@ -201,9 +201,9 @@ namespace ClinicServer
         private void StartMonitorThread()
         {
             StopMonitorThread();
-            _monitorCts = new CancellationTokenSource();
-            CancellationToken token = _monitorCts.Token;
-            _monitorThread = new Thread(() => MonitorLoop(token))
+            var cts = new CancellationTokenSource();
+            _monitorCts = cts;
+            _monitorThread = new Thread(() => MonitorLoop(cts))
             {
                 IsBackground = true,
                 Name = "Hub monitor"
@@ -211,26 +211,38 @@ namespace ClinicServer
             _monitorThread.Start();
         }
 
-        private void MonitorLoop(CancellationToken token)
+        /// <summary>
+        /// The thread owns its CancellationTokenSource and disposes it when the loop ends. If the UI thread
+        /// disposed it right after Cancel(), this thread could still be about to read token.WaitHandle and
+        /// would get an ObjectDisposedException, which on a raw Thread ends the whole process.
+        /// </summary>
+        private void MonitorLoop(CancellationTokenSource cts)
         {
-            while (!token.IsCancellationRequested)
+            CancellationToken token = cts.Token;
+            try
             {
-                ServerStats stats = _server.GetStats();
-                if (InvokeRequired)              // always true here: this is not the UI thread
-                    OnUi(() => ShowStats(stats));
-                token.WaitHandle.WaitOne(TimeSpan.FromSeconds(1));   // 1 s pause that ends early on Stop
+                while (!token.IsCancellationRequested)
+                {
+                    ServerStats stats = _server.GetStats();
+                    if (InvokeRequired)              // always true here: this is not the UI thread
+                        OnUi(() => ShowStats(stats));
+                    token.WaitHandle.WaitOne(TimeSpan.FromSeconds(1));   // 1 s pause that ends early on Stop
+                }
+            }
+            finally
+            {
+                cts.Dispose();
             }
         }
 
         private void StopMonitorThread()
         {
-            // Signal only; no Join() on the UI thread. The thread ends within moments by itself.
+            // Signal only; no Join() on the UI thread. The thread ends within moments by itself and
+            // disposes the CancellationTokenSource (see MonitorLoop).
             CancellationTokenSource cts = _monitorCts;
             _monitorCts = null;
             _monitorThread = null;
-            if (cts == null) return;
-            cts.Cancel();
-            cts.Dispose();
+            cts?.Cancel();
         }
 
         // ── Broadcast ─────────────────────────────────────────────────────────
