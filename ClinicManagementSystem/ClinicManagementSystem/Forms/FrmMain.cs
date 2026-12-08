@@ -632,7 +632,14 @@ namespace ClinicManagementSystem.Forms
                 btnLogout.Enabled = btnHeaderLogout.Enabled = false;
                 FrmLogin.ClearSession();
                 CloseActiveChildForm();
-                await StopHubLinkAsync();   // BYE to the hub, so the next login's link starts fresh
+                try
+                {
+                    await StopHubLinkAsync();   // BYE to the hub, so the next login's link starts fresh
+                }
+                catch (Exception ex)   // async void handler: never let an error escape; logout continues regardless
+                {
+                    System.Diagnostics.Debug.WriteLine("[FrmMain] hub link not stopped cleanly: " + ex.Message);
+                }
                 FrmLogin login = new FrmLogin();
                 login.Show();
                 this.Close();
@@ -660,7 +667,14 @@ namespace ClinicManagementSystem.Forms
             {
                 // Disconnect from the hub cleanly (BYE) before the window goes; then close for real.
                 e.Cancel = true;
-                await StopHubLinkAsync();
+                try
+                {
+                    await StopHubLinkAsync();
+                }
+                catch (Exception ex)   // async void handler: the window must still close
+                {
+                    System.Diagnostics.Debug.WriteLine("[FrmMain] hub link not stopped cleanly: " + ex.Message);
+                }
                 Close();
                 return;
             }

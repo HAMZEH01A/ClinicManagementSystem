@@ -158,7 +158,7 @@ namespace ClinicServer
             {
                 await _server.StopAsync();
             }
-            catch (Exception ex) when (ex is SocketException || ex is ObjectDisposedException || ex is InvalidOperationException)
+            catch (Exception ex)   // never throws: btnStop_Click and FrmServer_FormClosing (async void) rely on it
             {
                 AddLog("Error", "Stop: " + ex.Message);
             }
@@ -264,6 +264,11 @@ namespace ClinicServer
                 lblBroadcastHint.Text = $"Sent to {n} terminal(s) at {DateTime.Now:HH:mm:ss}.";
                 txtAnnouncement.Clear();
             }
+            catch (Exception ex)   // async void handler: report instead of crashing
+            {
+                AddLog("Error", "Broadcast failed: " + ex.Message);
+                lblBroadcastHint.Text = "Broadcast failed: " + ex.Message;
+            }
             finally
             {
                 UpdateControls();
@@ -290,6 +295,11 @@ namespace ClinicServer
                     ? $"Sent to {name} at {DateTime.Now:HH:mm:ss}."
                     : $"{name} is no longer connected (or has not said HELLO yet).";
                 if (ok) txtAnnouncement.Clear();
+            }
+            catch (Exception ex)   // async void handler: report instead of crashing
+            {
+                AddLog("Error", "Send to selected failed: " + ex.Message);
+                lblBroadcastHint.Text = "Send failed: " + ex.Message;
             }
             finally
             {

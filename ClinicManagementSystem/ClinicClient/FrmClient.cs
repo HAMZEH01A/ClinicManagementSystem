@@ -200,7 +200,15 @@ namespace ClinicClient
                 return;
             }
             btnDisconnect.Enabled = false;
-            await _conn.DisconnectAsync();   // BYE, stop the receive loop, close; the Disconnected event updates the screen
+            try
+            {
+                await _conn.DisconnectAsync();   // BYE, stop the receive loop, close; the Disconnected event updates the screen
+            }
+            catch (Exception ex)   // async void handler: report instead of crashing
+            {
+                AddHistory(HistoryKind.Error, "Disconnect failed: " + ex.Message);
+                UpdateControls();
+            }
         }
 
         /// <summary>The connection ended: by us, by the server (Stop / closed), or by a network failure.</summary>
@@ -235,7 +243,15 @@ namespace ClinicClient
                 e.Cancel = true;
                 _closing = true;
                 HubConnection conn = _conn;
-                await conn.DisconnectAsync();
+                try
+                {
+                    await conn.DisconnectAsync();
+                }
+                catch (Exception ex)   // async void handler: the window must still close
+                {
+                    Debug.WriteLine("[FrmClient] disconnect on close failed: " + ex.Message);
+                    conn.Dispose();
+                }
                 Close();
             }
         }

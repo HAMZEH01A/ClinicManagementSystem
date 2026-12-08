@@ -121,7 +121,9 @@ namespace ClinicManagementSystem.Services
                     break;
                 }
                 catch (Exception ex) when (ex is SocketException || ex is TimeoutException || ex is IOException ||
-                                           ex is InvalidDataException || ex is HubRefusedException)
+                                           ex is InvalidDataException || ex is HubRefusedException ||
+                                           ex is ObjectDisposedException || ex is InvalidOperationException ||
+                                           ex is ArgumentException)   // e.g. a malformed CLINIC_HUB host
                 {
                     conn.Dispose();
                     Debug.WriteLine("[ClinicSocketService] hub not reachable: " + ex.Message);
