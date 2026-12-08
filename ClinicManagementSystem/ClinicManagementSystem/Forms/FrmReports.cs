@@ -8,11 +8,13 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClinicManagementSystem.DAL;
 using ClinicManagementSystem.Database;
 using ClinicManagementSystem.Models;
+using ClinicManagementSystem.Services;
 using ClinicManagementSystem.UI;
 using Microsoft.Data.SqlClient;
 
@@ -32,11 +34,20 @@ namespace ClinicManagementSystem.Forms
         private DataSet _reportData;   // disconnected container of the report's DataTables
         private Label lblKpiAvgFeeValue;   // 5th KPI card, created in code
 
+        // "Export full history" background job (bar created in code, see CreateExportBar)
+        private Panel pnlExportBar;
+        private Button btnExportHistory, btnCancelExport;
+        private ProgressBar prgExport;
+        private Label lblExportPercent, lblExportStatus;
+        private CancellationTokenSource _exportCts;   // non-null while an export runs
+
         public FrmReports()
         {
             InitializeComponent();
             CreateAverageFeeKpiCard();
+            CreateExportBar();
             FormClosed += (s, e) => _headerRowFont?.Dispose();
+            FormClosed += (s, e) => _exportCts?.Cancel();   // logout/close during an export: stop it (partial file is removed)
             typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
                          ?.SetValue(pnlChartCanvas, true);
             Theme.BatchLayout(ApplyTheme, this, pnlTop, tlpKpiCards, tlpContent);
@@ -90,7 +101,7 @@ namespace ClinicManagementSystem.Forms
 
         private void pnlChartCanvas_Resize(object sender, EventArgs e) => pnlChartCanvas.Invalidate();
 
-        private void FrmReports_Load(object sender, EventArgs e)
+        private async void FrmReports_Load(object sender, EventArgs e)
         {
             if (DesignMode) return;
 
@@ -104,7 +115,7 @@ namespace ClinicManagementSystem.Forms
             }
             dtpFrom.Value = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
             dtpTo.Value = DateTime.Today.AddDays(7);
-            LoadReports();
+            await LoadReportsAsync();
         }
 
         private void ConfigureGridColumns()
@@ -117,7 +128,7 @@ namespace ClinicManagementSystem.Forms
         }
 
         // ── Data Access: Connected (ExecuteScalar) & Disconnected (SqlDataAdapter + DataTable + BindingSource) ──
-        private void LoadReports()
+        private async Task LoadReportsAsync()
         {
             if (_loading) return;
 
@@ -137,125 +148,12 @@ namespace ClinicManagementSystem.Forms
 
             try
             {
+                var (report, data) = await Task.Run(() => QueryReport(from, to));   // SQL off the UI thread
+                if (IsDisposed) return;
                 _reportFrom = from;
                 _reportTo = to;
-                _report = new ClinicReport();
-
-                using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
-                {
-                    conn.Open();
-
-                    // 1. Connected Access: ExecuteScalar for single-value KPI counts & revenue sums
-                    string kpiApptSql = "SELECT COUNT(1) FROM Appointments WHERE AppointmentDate BETWEEN @from AND @to;";
-                    using (var cmdAppt = new SqlCommand(kpiApptSql, conn))
-                    {
-                        cmdAppt.Parameters.Add("@from", SqlDbType.Date).Value = from;
-                        cmdAppt.Parameters.Add("@to", SqlDbType.Date).Value = to;
-                        _report.Summary.TotalAppointments = Convert.ToInt32(cmdAppt.ExecuteScalar());
-                    }
-
-                    string kpiCompSql = "SELECT COUNT(1) FROM Appointments WHERE Status = 'Completed' AND AppointmentDate BETWEEN @from AND @to;";
-                    using (var cmdComp = new SqlCommand(kpiCompSql, conn))
-                    {
-                        cmdComp.Parameters.Add("@from", SqlDbType.Date).Value = from;
-                        cmdComp.Parameters.Add("@to", SqlDbType.Date).Value = to;
-                        _report.Summary.Completed = Convert.ToInt32(cmdComp.ExecuteScalar());
-                    }
-
-                    string kpiCancSql = "SELECT COUNT(1) FROM Appointments WHERE Status = 'Cancelled' AND AppointmentDate BETWEEN @from AND @to;";
-                    using (var cmdCanc = new SqlCommand(kpiCancSql, conn))
-                    {
-                        cmdCanc.Parameters.Add("@from", SqlDbType.Date).Value = from;
-                        cmdCanc.Parameters.Add("@to", SqlDbType.Date).Value = to;
-                        _report.Summary.Cancelled = Convert.ToInt32(cmdCanc.ExecuteScalar());
-                    }
-
-                    string kpiRevSql = @"
-                        SELECT ISNULL(SUM(d.ConsultationFee), 0)
-                        FROM   Appointments a
-                        JOIN   Doctors d ON d.DoctorId = a.DoctorId
-                        WHERE  a.Status = 'Completed' AND a.AppointmentDate BETWEEN @from AND @to;";
-                    using (var cmdRev = new SqlCommand(kpiRevSql, conn))
-                    {
-                        cmdRev.Parameters.Add("@from", SqlDbType.Date).Value = from;
-                        cmdRev.Parameters.Add("@to", SqlDbType.Date).Value = to;
-                        _report.Summary.RevenueEgp = Convert.ToDecimal(cmdRev.ExecuteScalar());
-                    }
-
-                    // AVG: average consultation fee of completed visits (returns NULL when there are none)
-                    string kpiAvgSql = @"
-                        SELECT AVG(CAST(d.ConsultationFee AS DECIMAL(10,2)))
-                        FROM   Appointments a
-                        JOIN   Doctors d ON d.DoctorId = a.DoctorId
-                        WHERE  a.Status = 'Completed' AND a.AppointmentDate BETWEEN @from AND @to;";
-                    using (var cmdAvg = new SqlCommand(kpiAvgSql, conn))
-                    {
-                        cmdAvg.Parameters.Add("@from", SqlDbType.Date).Value = from;
-                        cmdAvg.Parameters.Add("@to", SqlDbType.Date).Value = to;
-                        object avg = cmdAvg.ExecuteScalar();
-                        _report.Summary.AverageFeeEgp = avg == null || avg == DBNull.Value
-                            ? (decimal?)null
-                            : Convert.ToDecimal(avg);
-                    }
-
-                    // 2. Disconnected Access: SqlDataAdapter + DataSet + BindingSource for tabular records.
-                    //    A DataSet is an in-memory container of several DataTables (disconnected from the
-                    //    database once filled). Each SqlDataAdapter below fills its own named table in it.
-                    var ds = new DataSet("ClinicReport");
-                    string query = @"
-                        SELECT d.DoctorId, d.FullName AS DoctorName, d.Specialty,
-                               COUNT(a.AppointmentId)                                         AS Total,
-                               SUM(CASE WHEN a.Status = 'Completed' THEN 1 ELSE 0 END)        AS Completed,
-                               SUM(CASE WHEN a.Status = 'Cancelled' THEN 1 ELSE 0 END)        AS Cancelled,
-                               SUM(CASE WHEN a.Status = 'Completed' THEN d.ConsultationFee ELSE 0 END) AS Revenue
-                        FROM   Appointments a
-                        JOIN   Doctors d ON d.DoctorId = a.DoctorId
-                        WHERE  a.AppointmentDate BETWEEN @from AND @to
-                        GROUP  BY d.DoctorId, d.FullName, d.Specialty
-                        ORDER  BY Total DESC, d.FullName;";
-
-                    using (var cmd = new SqlCommand(query, conn))
-                    {
-                        cmd.Parameters.Add("@from", SqlDbType.Date).Value = from;
-                        cmd.Parameters.Add("@to", SqlDbType.Date).Value = to;
-
-                        using (var adapter = new SqlDataAdapter(cmd))
-                        {
-                            adapter.Fill(ds, "DoctorBreakdown");
-                            DataTable rawDt = ds.Tables["DoctorBreakdown"];
-
-                            _report.Doctors.Clear();
-                            foreach (DataRow row in rawDt.Rows)
-                            {
-                                _report.Doctors.Add(new DoctorReportRow
-                                {
-                                    DoctorName   = row["DoctorName"].ToString(),
-                                    Specialty    = row["Specialty"].ToString(),
-                                    Appointments = Convert.ToInt32(row["Total"]),
-                                    Completed    = Convert.ToInt32(row["Completed"]),
-                                    Cancelled    = Convert.ToInt32(row["Cancelled"]),
-                                    RevenueEgp   = Convert.ToDecimal(row["Revenue"])
-                                });
-                            }
-                        }
-                    }
-
-                    // Second table in the same DataSet: appointments per status (feeds the "by Outcome" chart)
-                    string statusSql = @"
-                        SELECT Status, COUNT(1) AS Total
-                        FROM   Appointments
-                        WHERE  AppointmentDate BETWEEN @from AND @to
-                        GROUP  BY Status;";
-                    using (var cmdStatus = new SqlCommand(statusSql, conn))
-                    {
-                        cmdStatus.Parameters.Add("@from", SqlDbType.Date).Value = from;
-                        cmdStatus.Parameters.Add("@to", SqlDbType.Date).Value = to;
-                        using (var adapter = new SqlDataAdapter(cmdStatus))
-                            adapter.Fill(ds, "ByStatus");
-                    }
-
-                    _reportData = ds;
-                }
+                _report = report;
+                _reportData = data;
 
                 BindKpis(_report.Summary);
                 BindTableWithBindingSource(_report.Doctors);
@@ -273,11 +171,139 @@ namespace ClinicManagementSystem.Forms
             finally
             {
                 _loading = false;
-                btnGenerateReport.Enabled = true;
-                btnExport.Enabled = _report != null;
-                UseWaitCursor = false;
+                if (!IsDisposed)
+                {
+                    btnGenerateReport.Enabled = true;
+                    btnExport.Enabled = _report != null;
+                    UseWaitCursor = false;
+                }
             }
         }
+
+        /// <summary>
+        /// All of the report's SQL (connected ExecuteScalar KPIs + disconnected SqlDataAdapter/DataSet tables).
+        /// Runs on a worker thread (Task.Run in LoadReportsAsync), so it touches no controls.
+        /// </summary>
+        private static (ClinicReport report, DataSet data) QueryReport(DateTime from, DateTime to)
+        {
+            var report = new ClinicReport();
+            using (var conn = new SqlConnection(DatabaseHelper.ConnectionString))
+            {
+                conn.Open();
+
+                // 1. Connected Access: ExecuteScalar for single-value KPI counts & revenue sums
+                string kpiApptSql = "SELECT COUNT(1) FROM Appointments WHERE AppointmentDate BETWEEN @from AND @to;";
+                using (var cmdAppt = new SqlCommand(kpiApptSql, conn))
+                {
+                    cmdAppt.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                    cmdAppt.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                    report.Summary.TotalAppointments = Convert.ToInt32(cmdAppt.ExecuteScalar());
+                }
+
+                string kpiCompSql = "SELECT COUNT(1) FROM Appointments WHERE Status = 'Completed' AND AppointmentDate BETWEEN @from AND @to;";
+                using (var cmdComp = new SqlCommand(kpiCompSql, conn))
+                {
+                    cmdComp.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                    cmdComp.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                    report.Summary.Completed = Convert.ToInt32(cmdComp.ExecuteScalar());
+                }
+
+                string kpiCancSql = "SELECT COUNT(1) FROM Appointments WHERE Status = 'Cancelled' AND AppointmentDate BETWEEN @from AND @to;";
+                using (var cmdCanc = new SqlCommand(kpiCancSql, conn))
+                {
+                    cmdCanc.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                    cmdCanc.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                    report.Summary.Cancelled = Convert.ToInt32(cmdCanc.ExecuteScalar());
+                }
+
+                string kpiRevSql = @"
+                    SELECT ISNULL(SUM(d.ConsultationFee), 0)
+                    FROM   Appointments a
+                    JOIN   Doctors d ON d.DoctorId = a.DoctorId
+                    WHERE  a.Status = 'Completed' AND a.AppointmentDate BETWEEN @from AND @to;";
+                using (var cmdRev = new SqlCommand(kpiRevSql, conn))
+                {
+                    cmdRev.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                    cmdRev.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                    report.Summary.RevenueEgp = Convert.ToDecimal(cmdRev.ExecuteScalar());
+                }
+
+                // AVG: average consultation fee of completed visits (returns NULL when there are none)
+                string kpiAvgSql = @"
+                    SELECT AVG(CAST(d.ConsultationFee AS DECIMAL(10,2)))
+                    FROM   Appointments a
+                    JOIN   Doctors d ON d.DoctorId = a.DoctorId
+                    WHERE  a.Status = 'Completed' AND a.AppointmentDate BETWEEN @from AND @to;";
+                using (var cmdAvg = new SqlCommand(kpiAvgSql, conn))
+                {
+                    cmdAvg.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                    cmdAvg.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                    object avg = cmdAvg.ExecuteScalar();
+                    report.Summary.AverageFeeEgp = avg == null || avg == DBNull.Value
+                        ? (decimal?)null
+                        : Convert.ToDecimal(avg);
+                }
+
+                // 2. Disconnected Access: SqlDataAdapter + DataSet + BindingSource for tabular records.
+                //    A DataSet is an in-memory container of several DataTables (disconnected from the
+                //    database once filled). Each SqlDataAdapter below fills its own named table in it.
+                var ds = new DataSet("ClinicReport");
+                string query = @"
+                    SELECT d.DoctorId, d.FullName AS DoctorName, d.Specialty,
+                           COUNT(a.AppointmentId)                                         AS Total,
+                           SUM(CASE WHEN a.Status = 'Completed' THEN 1 ELSE 0 END)        AS Completed,
+                           SUM(CASE WHEN a.Status = 'Cancelled' THEN 1 ELSE 0 END)        AS Cancelled,
+                           SUM(CASE WHEN a.Status = 'Completed' THEN d.ConsultationFee ELSE 0 END) AS Revenue
+                    FROM   Appointments a
+                    JOIN   Doctors d ON d.DoctorId = a.DoctorId
+                    WHERE  a.AppointmentDate BETWEEN @from AND @to
+                    GROUP  BY d.DoctorId, d.FullName, d.Specialty
+                    ORDER  BY Total DESC, d.FullName;";
+
+                using (var cmd = new SqlCommand(query, conn))
+                {
+                    cmd.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                    cmd.Parameters.Add("@to", SqlDbType.Date).Value = to;
+
+                    using (var adapter = new SqlDataAdapter(cmd))
+                    {
+                        adapter.Fill(ds, "DoctorBreakdown");
+                        DataTable rawDt = ds.Tables["DoctorBreakdown"];
+
+                        report.Doctors.Clear();
+                        foreach (DataRow row in rawDt.Rows)
+                        {
+                            report.Doctors.Add(new DoctorReportRow
+                            {
+                                DoctorName   = row["DoctorName"].ToString(),
+                                Specialty    = row["Specialty"].ToString(),
+                                Appointments = Convert.ToInt32(row["Total"]),
+                                Completed    = Convert.ToInt32(row["Completed"]),
+                                Cancelled    = Convert.ToInt32(row["Cancelled"]),
+                                RevenueEgp   = Convert.ToDecimal(row["Revenue"])
+                            });
+                        }
+                    }
+                }
+
+                // Second table in the same DataSet: appointments per status (feeds the "by Outcome" chart)
+                string statusSql = @"
+                    SELECT Status, COUNT(1) AS Total
+                    FROM   Appointments
+                    WHERE  AppointmentDate BETWEEN @from AND @to
+                    GROUP  BY Status;";
+                using (var cmdStatus = new SqlCommand(statusSql, conn))
+                {
+                    cmdStatus.Parameters.Add("@from", SqlDbType.Date).Value = from;
+                    cmdStatus.Parameters.Add("@to", SqlDbType.Date).Value = to;
+                    using (var adapter = new SqlDataAdapter(cmdStatus))
+                        adapter.Fill(ds, "ByStatus");
+                }
+
+                return (report, ds);
+            }
+        }
+
 
         private void BindKpis(ReportSummary s)
         {
@@ -324,6 +350,175 @@ namespace ClinicManagementSystem.Forms
                 tlpKpiCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F));
             tlpKpiCards.Controls.Add(panel, 4, 0);
             tlpKpiCards.ResumeLayout();
+        }
+
+        // ── Export full appointment history: background job with progress + cancel ──
+        private void CreateExportBar()
+        {
+            int S(int px) => Theme.S(this, px);
+            pnlExportBar = new Panel { Dock = DockStyle.Bottom, Height = S(64), Padding = new Padding(S(16), S(12), S(16), S(12)) };
+            Theme.MakeCard(pnlExportBar);
+            var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, BackColor = Theme.Surface };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(280)));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(56)));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            btnExportHistory = new Button { Name = "btnExportHistory", Text = "Export Full History…", Margin = new Padding(0, 0, S(10), 0) };
+            btnCancelExport = new Button { Name = "btnCancelExport", Text = "Cancel", Enabled = false, Margin = new Padding(0, 0, S(16), 0) };
+            Theme.StylePrimaryButton(btnExportHistory);
+            Theme.StyleSecondaryButton(btnCancelExport);
+            Theme.SizeButtonToText(btnExportHistory, 150);
+            Theme.SizeButtonToText(btnCancelExport, 90);
+            prgExport = new ProgressBar
+            {
+                Name = "prgExport", Minimum = 0, Maximum = 100, Style = ProgressBarStyle.Continuous,
+                Dock = DockStyle.Fill, Margin = new Padding(0, S(10), S(10), S(10))
+            };
+            lblExportPercent = new Label { Name = "lblExportPercent", Text = "", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.FieldLabel, ForeColor = Theme.TextPrimary };
+            lblExportStatus = new Label { Name = "lblExportStatus", Text = "Ready", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+            Theme.StyleLabelMuted(lblExportStatus);
+            row.Controls.Add(btnExportHistory, 0, 0);
+            row.Controls.Add(btnCancelExport, 1, 0);
+            row.Controls.Add(prgExport, 2, 0);
+            row.Controls.Add(lblExportPercent, 3, 0);
+            row.Controls.Add(lblExportStatus, 4, 0);
+            pnlExportBar.Controls.Add(row);
+            btnExportHistory.Click += btnExportHistory_Click;
+            btnCancelExport.Click += btnCancelExport_Click;
+
+            // A gap above the bar; added before the bar so the bar docks at the very bottom.
+            Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = S(12), BackColor = Theme.Background });
+            Controls.Add(pnlExportBar);
+        }
+
+        /// <summary>
+        /// Exports every appointment ever booked. All the slow work runs in the background, so the window
+        /// stays movable and the other modules stay usable meanwhile:
+        ///   Processing   async ADO.NET load, then the parallel totals (Task.Run + Parallel.ForEach)
+        ///   In progress  rows written one by one on a worker thread, progress reported via IProgress&lt;int&gt;
+        ///   Completed / Cancelled / Failed, then the controls are restored and a new export can start.
+        /// The file is written as "name.csv.part" and renamed at the end, so a cancelled or failed export
+        /// deletes only its own partial file and never damages an existing file.
+        /// </summary>
+        private async void btnExportHistory_Click(object sender, EventArgs e)
+        {
+            if (_exportCts != null) return;   // one export at a time
+
+            string path;
+            using (var dlg = new SaveFileDialog
+            {
+                Title = "Export Full Appointment History",
+                Filter = "CSV file (*.csv)|*.csv",
+                FileName = $"MUST_Clinic_Appointment_History_{DateTime.Now:yyyyMMdd_HHmm}.csv"
+            })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                path = dlg.FileName;
+            }
+            string partPath = path + ".part";
+
+            _exportCts = new CancellationTokenSource();
+            CancellationToken token = _exportCts.Token;
+            btnExportHistory.Enabled = false;
+            btnCancelExport.Enabled = true;
+            prgExport.Value = 0;
+            lblExportPercent.Text = "0%";
+            SetExportStatus("Processing: loading the appointment history…", Theme.TextMuted);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            bool completed = false;
+            try
+            {
+                List<HistoryRow> rows = await HistoryExportService.LoadAsync(token);
+
+                SetExportStatus($"Processing: calculating totals for {rows.Count} rows in parallel…", Theme.TextMuted);
+                HistoryTotals totals = await Task.Run(() => HistoryExportService.ComputeTotals(rows, token), token);
+
+                // Progress<T> is created here, on the UI thread, so it remembers this thread and runs the
+                // callback on it: the worker only calls Report(n) and never touches a control itself.
+                int total = rows.Count;
+                IProgress<int> progress = new Progress<int>(done => ShowExportProgress(done, total));
+                await HistoryExportService.WriteCsvAsync(partPath, rows, totals, progress, token);
+
+                token.ThrowIfCancellationRequested();
+                File.Move(partPath, path, overwrite: true);
+                completed = true;
+                if (IsDisposed) return;
+                prgExport.Value = 100;
+                lblExportPercent.Text = "100%";
+                SetExportStatus($"Completed: {total} rows → {Path.GetFileName(path)} in {clock.Elapsed.TotalSeconds:0.0} s.  " +
+                                TotalsSummary(totals), Theme.Success);
+            }
+            catch (OperationCanceledException)
+            {
+                DeletePartialFile(partPath);
+                SetExportStatus("Cancelled: export stopped by the user; the partial file was deleted.", Theme.Warning);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SqlException ||
+                                       ex is InvalidOperationException || ex is NotSupportedException || ex is ArgumentException)
+            {
+                DeletePartialFile(partPath);
+                string reason = ex is SqlException sql ? DatabaseHelper.TranslateSqlException(sql) : ex.Message;
+                SetExportStatus("Failed: " + reason, Theme.Danger);
+            }
+            finally
+            {
+                _exportCts.Dispose();
+                _exportCts = null;
+                if (!IsDisposed)
+                {
+                    btnExportHistory.Enabled = true;
+                    btnCancelExport.Enabled = false;
+                    if (!completed)
+                    {
+                        prgExport.Value = 0;
+                        lblExportPercent.Text = "";
+                    }
+                }
+            }
+        }
+
+        private void btnCancelExport_Click(object sender, EventArgs e)
+        {
+            if (_exportCts == null) return;
+            btnCancelExport.Enabled = false;
+            SetExportStatus("Cancelling…", Theme.Warning);
+            _exportCts.Cancel();   // the worker sees it at its next ThrowIfCancellationRequested / Task.Delay
+        }
+
+        /// <summary>Runs on the UI thread (posted by Progress&lt;int&gt;).</summary>
+        private void ShowExportProgress(int done, int total)
+        {
+            if (IsDisposed || _exportCts == null || _exportCts.IsCancellationRequested) return;
+            int pct = total == 0 ? 100 : (int)Math.Round(done * 100.0 / total);
+            prgExport.Value = Math.Min(100, Math.Max(0, pct));
+            lblExportPercent.Text = pct + "%";
+            SetExportStatus($"In progress: {done} / {total} rows ({pct}%)", Theme.PrimaryHover);
+        }
+
+        private void SetExportStatus(string text, Color color)
+        {
+            if (IsDisposed) return;
+            lblExportStatus.Text = text;
+            lblExportStatus.ForeColor = color;
+        }
+
+        private static string TotalsSummary(HistoryTotals t) =>
+            string.Join("  ·  ", t.CountByStatus.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}")) +
+            $"  ·  Revenue {t.Revenue:N0} EGP";
+
+        private static void DeletePartialFile(string partPath)
+        {
+            try
+            {
+                if (File.Exists(partPath)) File.Delete(partPath);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                System.Diagnostics.Debug.WriteLine("[FrmReports] partial export not deleted: " + ex.Message);
+            }
         }
 
         // ── Disconnected Access: DataTable + BindingSource for Breakdown Grid ─
@@ -557,10 +752,10 @@ namespace ClinicManagementSystem.Forms
 
         private void cmbReportType_SelectedIndexChanged(object sender, EventArgs e) => pnlChartCanvas.Invalidate();
 
-        private void btnGenerateReport_Click(object sender, EventArgs e) => LoadReports();
+        private async void btnGenerateReport_Click(object sender, EventArgs e) => await LoadReportsAsync();
 
         // Revisit from the sidebar: same as Generate Report, with the dates already chosen.
-        void IModuleScreen.RefreshData() => LoadReports();
+        async void IModuleScreen.RefreshData() => await LoadReportsAsync();
 
         private async void btnExport_Click(object sender, EventArgs e)
         {
