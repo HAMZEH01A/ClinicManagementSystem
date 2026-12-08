@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Shared protocol library for the Clinic Live Communication Hub.
+    Referenced by ClinicServer, ClinicClient and the main ClinicManagementSystem app (reception desk),
+    so the message format and framing are defined in exactly one place. No UI code here.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>ClinicShared</RootNamespace>
+    <AssemblyName>ClinicShared</AssemblyName>
+  </PropertyGroup>
+
+</Project>

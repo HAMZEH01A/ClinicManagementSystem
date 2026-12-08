@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClinicManagementSystem", "ClinicManagementSystem\ClinicManagementSystem.csproj", "{DBD8C4DE-B68B-42C9-AD63-38815282134E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClinicShared", "ClinicShared\ClinicShared.csproj", "{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,18 @@ Global
 		{DBD8C4DE-B68B-42C9-AD63-38815282134E}.Release|x64.Build.0 = Release|Any CPU
 		{DBD8C4DE-B68B-42C9-AD63-38815282134E}.Release|x86.ActiveCfg = Release|Any CPU
 		{DBD8C4DE-B68B-42C9-AD63-38815282134E}.Release|x86.Build.0 = Release|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Debug|x64.Build.0 = Debug|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Debug|x86.Build.0 = Debug|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Release|x64.ActiveCfg = Release|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Release|x64.Build.0 = Release|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Release|x86.ActiveCfg = Release|Any CPU
+		{12213B0B-0EB5-4C3B-AB01-B0072BD130F3}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
