@@ -57,6 +57,7 @@ namespace ClinicServer
             DoubleBuffered = true;
 
             Theme.BatchLayout(BuildUi, this);
+            NameControlsAfterFields();
 
             _server.Log += (kind, text) => OnUi(() => AddLog(kind, text));
             _server.ClientsChanged += () => OnUi(() => ShowStats(_server.GetStats()));
@@ -66,6 +67,7 @@ namespace ClinicServer
             ShowStats(_server.GetStats());
             UpdateControls();
             AddLog("Ready", $"Choose an address and port, then press Start (default {DefaultPort}).");
+            ActiveControl = btnStart;
         }
 
         // ── Thread-safe UI updates ────────────────────────────────────────────
@@ -133,6 +135,7 @@ namespace ClinicServer
             SetStatus($"● Listening on {_server.ListeningOn}", Theme.SuccessTint, Color.FromArgb(21, 128, 61));
             StartMonitorThread();
             UpdateControls();
+            txtAnnouncement.Focus();
         }
 
         private async void btnStop_Click(object sender, EventArgs e)
@@ -413,16 +416,21 @@ namespace ClinicServer
             using (var bg = new SolidBrush(selected ? Theme.PrimaryTint : Theme.Surface))
                 e.Graphics.FillRectangle(bg, e.Bounds);
 
+            // Two lines per entry: time + event name, then the details at full width.
             int x = e.Bounds.X + Theme.S(this, 6);
-            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
-            int timeW = Theme.S(this, 64), kindW = Theme.S(this, 150);
+            int line = e.Bounds.Height / 2;
+            int width = e.Bounds.Right - x - Theme.S(this, 4);
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            int timeW = Theme.S(this, 64);
             TextRenderer.DrawText(e.Graphics, entry.Time.ToString("HH:mm:ss"), Theme.Small,
-                new Rectangle(x, e.Bounds.Y, timeW, e.Bounds.Height), Theme.TextMuted, flags);
+                new Rectangle(x, e.Bounds.Y + Theme.S(this, 2), timeW, line), Theme.TextMuted, flags);
             TextRenderer.DrawText(e.Graphics, entry.Kind, Theme.PillFont,
-                new Rectangle(x + timeW, e.Bounds.Y, kindW, e.Bounds.Height), LogColor(entry.Kind), flags | TextFormatFlags.EndEllipsis);
+                new Rectangle(x + timeW, e.Bounds.Y + Theme.S(this, 2), width - timeW, line), LogColor(entry.Kind), flags);
             TextRenderer.DrawText(e.Graphics, entry.Text, Theme.Small,
-                new Rectangle(x + timeW + kindW, e.Bounds.Y, e.Bounds.Right - x - timeW - kindW - Theme.S(this, 4), e.Bounds.Height),
-                Theme.TextPrimary, flags | TextFormatFlags.EndEllipsis);
+                new Rectangle(x, e.Bounds.Y + line - Theme.S(this, 2), width, line), Theme.TextPrimary, flags);
+            using (var pen = new Pen(Theme.Border))
+                e.Graphics.DrawLine(pen, e.Bounds.X + Theme.S(this, 6), e.Bounds.Bottom - 1,
+                                    e.Bounds.Right - Theme.S(this, 6), e.Bounds.Bottom - 1);
         }
 
         /// <summary>This PC's IPv4 addresses on active network adapters (what LAN clients type in).</summary>
@@ -445,6 +453,17 @@ namespace ClinicServer
                 Debug.WriteLine("[FrmServer] could not list adapters: " + ex.Message);
             }
             return result.Distinct().ToList();
+        }
+
+        /// <summary>
+        /// Gives each control field its field name as Control.Name, as the Designer does for designed forms,
+        /// so accessibility and UI Automation tools can find the controls by name.
+        /// </summary>
+        private void NameControlsAfterFields()
+        {
+            foreach (var f in GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic))
+                if (f.GetValue(this) is Control c && string.IsNullOrEmpty(c.Name))
+                    c.Name = f.Name;
         }
 
         // ── Layout (code-built, styled with the main app's Theme) ─────────────
@@ -503,8 +522,8 @@ namespace ClinicServer
             btnStart.Top = cmbBind.Top + (cmbBind.Height - btnStart.Height) / 2;
             btnStop.Location = new Point(btnStart.Right + S(10), btnStart.Top);
             List<string> lan = LocalLanAddresses();
-            lblLanHint.Text = "Same PC: clients use 127.0.0.1\n" +
-                              (lan.Count > 0 ? "Other PCs (choose 0.0.0.0): " + string.Join(", ", lan) : "No LAN adapter found");
+            lblLanHint.Text = "Clients on this PC: 127.0.0.1\n" +
+                              (lan.Count > 0 ? "Other PCs: " + string.Join(", ", lan.Take(2)) + "  (Listen on 0.0.0.0)" : "No LAN adapter found");
             Theme.StyleLabelMuted(lblLanHint);
             lblLanHint.Location = new Point(btnStop.Right + S(24), S(20));
             btnStart.Click += btnStart_Click;
@@ -596,7 +615,7 @@ namespace ClinicServer
             lstLog = new ListBox
             {
                 Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed,
-                ItemHeight = S(24), IntegralHeight = false, BackColor = Theme.Surface, HorizontalScrollbar = false
+                ItemHeight = S(42), IntegralHeight = false, BackColor = Theme.Surface, HorizontalScrollbar = false
             };
             lstLog.DrawItem += lstLog_DrawItem;
             lstLog.Resize += (s, e) => lstLog.Invalidate();

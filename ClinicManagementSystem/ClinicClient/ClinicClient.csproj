@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Clinic Live Communication Hub: a doctor-room or waiting-room terminal (TCP client) with its own Windows Forms GUI. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>disable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>ClinicClient</RootNamespace>
+    <AssemblyName>ClinicClient</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ClinicShared\ClinicShared.csproj" />
+  </ItemGroup>
+
+  <!-- Same look as the main app: compile the main app's Theme (and the status names it uses) into this app too. -->
+  <ItemGroup>
+    <Compile Include="..\ClinicManagementSystem\UI\Theme.cs" Link="UI\Theme.cs" />
+    <Compile Include="..\ClinicManagementSystem\Models\Appointment.cs" Link="UI\Appointment.cs" />
+  </ItemGroup>
+
+</Project>

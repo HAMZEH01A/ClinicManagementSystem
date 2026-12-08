@@ -105,7 +105,7 @@ namespace ClinicShared
                     Role = role;
                     Host = host;
                     Port = port;
-                    LocalEndpoint = tcp.Client.LocalEndPoint?.ToString();
+                    LocalEndpoint = Describe(tcp.Client.LocalEndPoint);
                     _connected = true;
 
                     // The one continuous receive loop of this connection, on a thread-pool thread.
@@ -130,6 +130,14 @@ namespace ClinicShared
                     throw;
                 }
             }
+        }
+
+        /// <summary>"127.0.0.1:61618" rather than "[::ffff:127.0.0.1]:61618" for a dual-mode socket.</summary>
+        private static string Describe(System.Net.EndPoint ep)
+        {
+            if (ep is System.Net.IPEndPoint ip && ip.Address.IsIPv4MappedToIPv6)
+                return new System.Net.IPEndPoint(ip.Address.MapToIPv4(), ip.Port).ToString();
+            return ep?.ToString();
         }
 
         // ── Receive loop ──────────────────────────────────────────────────────
