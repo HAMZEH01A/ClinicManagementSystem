@@ -15,11 +15,10 @@ namespace ClinicManagementSystem
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            // Automatically detects the active SQL Server instance, creates ClinicManagementDB,
-            // and seeds Egyptian records. If no engine is running, displays clear setup guidance.
-            // Runs once; FrmLogin reads the cached result instead of initializing again.
-            Database.DatabaseHelper.InitializeDatabase();
-
+            // The database is NOT initialized here any more: that probing can take several seconds
+            // (LocalDB start-up, retries) and would block the UI thread before any window appears.
+            // FrmLogin shows itself at once and runs DatabaseHelper.InitializeDatabase() on a worker
+            // thread (await Task.Run), with the Login button disabled until it has finished.
             Application.Run(new FrmLogin());
         }
     }

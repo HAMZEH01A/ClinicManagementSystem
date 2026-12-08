@@ -45,6 +45,9 @@ namespace ClinicManagementSystem.Database
             {
                 if (CanConnect(LocalDbServer, timeoutSeconds: 5))
                     return _resolvedServer = LocalDbServer;
+                // Thread.Sleep is acceptable here only because this method always runs on a worker thread:
+                // the first call comes from FrmLogin's 'await Task.Run(InitializeDatabase)', and later calls
+                // return the cached server at the top. It never runs on the UI thread before that.
                 if (attempt < LocalDbProbeAttempts)
                     System.Threading.Thread.Sleep(LocalDbProbeDelay);
             }
@@ -107,7 +110,7 @@ namespace ClinicManagementSystem.Database
         /// Runs DatabaseInitializer once per application run and caches the result, so startup and
         /// the login screen never probe servers (or show the setup warning) twice.
         /// </summary>
-        public static bool InitializeDatabase()
+        public static bool InitializeDatabase()   // blocking: call it with Task.Run, never on the UI thread
         {
             lock (_initLock)
             {

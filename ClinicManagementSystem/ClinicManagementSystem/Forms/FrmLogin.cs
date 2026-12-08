@@ -63,38 +63,66 @@ namespace ClinicManagementSystem.Forms
             lblVersion.ForeColor = Theme.TextMuted;
         }
 
-        private void FrmLogin_Load(object sender, EventArgs e)
+        /// <summary>The setup notice is shown once per run, not again after every logout.</summary>
+        private static bool _setupNoticeShown;
+
+        /// <summary>
+        /// The window is already on screen when this runs. Database start-up (LocalDB start, server probing,
+        /// create/seed) can take several seconds, so it runs on a worker thread with 'await Task.Run':
+        /// the form stays responsive and movable, and Login is disabled until it has finished.
+        /// After a logout the result is cached, so this completes immediately.
+        /// </summary>
+        private async void FrmLogin_Load(object sender, EventArgs e)
         {
             if (DesignMode) return;
 
             lblDemoHint.Text = "Test accounts" + Environment.NewLine +
                                "Admin: admin / admin123   |   Receptionist: receptionist / rec123" + Environment.NewLine +
                                "Doctor: doctor / doc123";
+            txtUsername.Focus();
 
+            btnLogin.Enabled = false;
+            picLoading.Visible = true;
+            lblStatus.ForeColor = Theme.TextMuted;
+            lblStatus.Text = "Connecting to database…";
+
+            bool initialized = false;
+            string error = null;
             try
             {
-                bool initialized = DatabaseHelper.InitializeDatabase();
-                if (initialized)
-                {
-                    lblStatus.Text = string.Empty;
-                }
-                else
-                {
-                    lblStatus.Text = "SQL Server not active. Please ensure SQL Server is running.";
-                    lblStatus.ForeColor = Theme.Warning;
-                }
+                initialized = await Task.Run(() => DatabaseHelper.InitializeDatabase());
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Database notice: " + DatabaseHelper.FriendlyMessage(ex);
-                lblStatus.ForeColor = Theme.Warning;
+                error = "Database notice: " + DatabaseHelper.FriendlyMessage(ex);
+            }
+            if (IsDisposed) return;
+
+            picLoading.Visible = false;
+            btnLogin.Enabled = true;   // also after a failure: a login attempt then reports the database error
+            if (initialized)
+            {
+                lblStatus.Text = string.Empty;
+                lblStatus.ForeColor = Theme.Danger;
+                return;
             }
 
-            txtUsername.Focus();
+            lblStatus.Text = error ?? "SQL Server not active. Please ensure SQL Server is running.";
+            lblStatus.ForeColor = Theme.Warning;
+            string notice = DatabaseInitializer.LastNotice;
+            if (notice != null && !_setupNoticeShown)
+            {
+                _setupNoticeShown = true;
+                MessageBox.Show(this, notice, "Database Notice", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private async void btnLogin_Click(object sender, EventArgs e)
         {
+            // Enter in the password box calls this directly: respect the disabled state
+            // (database still starting, or a login already running).
+            if (!btnLogin.Enabled) return;
+
             lblStatus.Text = string.Empty;
             lblStatus.ForeColor = Theme.Danger;
 

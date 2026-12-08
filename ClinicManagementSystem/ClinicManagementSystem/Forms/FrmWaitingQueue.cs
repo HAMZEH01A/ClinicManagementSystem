@@ -139,9 +139,9 @@ namespace ClinicManagementSystem.Forms
                 await Task.WhenAll(queueTask, completedTask);
                 if (IsDisposed) return;
 
-                _queue = queueTask.Result;
+                _queue = await queueTask;           // already complete: 'await' just unwraps the result
                 BindGrid(keepId);
-                UpdateSummaryCards(completedTask.Result);
+                UpdateSummaryCards(await completedTask);
             }
             catch (Exception ex)
             {

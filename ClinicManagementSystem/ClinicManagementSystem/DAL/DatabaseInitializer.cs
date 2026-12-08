@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Windows.Forms;
 using ClinicManagementSystem.Database;
 using Microsoft.Data.SqlClient;
 
@@ -14,6 +13,12 @@ namespace ClinicManagementSystem
     /// </summary>
     public static class DatabaseInitializer
     {
+        /// <summary>
+        /// Why the last Initialize() returned false (null after a success). Initialize runs on a worker
+        /// thread (see FrmLogin), so it never shows UI itself: the login form shows this text instead.
+        /// </summary>
+        public static string LastNotice { get; private set; }
+
         // ── Auto-Start LocalDB If Installed ───────────────────────────────────
         /// <summary>
         /// Makes sure the LocalDB instance exists and is running before any server probing:
@@ -59,6 +64,7 @@ namespace ClinicManagementSystem
         /// </summary>
         public static bool Initialize()
         {
+            LastNotice = null;
             // 1. Start LocalDB (waits until the command finishes) before any server probing
             TryStartLocalDb();
 
@@ -77,7 +83,7 @@ namespace ClinicManagementSystem
                 string notice = $"Could not connect to any local SQL Server instance ({DatabaseHelper.LocalDbServer}, .\\SQLEXPRESS, or localhost). " +
                                 "Please install 'SQL Server Express LocalDB' via Visual Studio Installer (or run Install_LocalDB.bat) " +
                                 "or make sure the SQL Server service is running.";
-                MessageBox.Show(notice, "Database Notice", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                LastNotice = notice;
                 return false;
             }
 
@@ -91,9 +97,8 @@ namespace ClinicManagementSystem
                 catch (Exception ex)
                 {
                     Debug.WriteLine("[DatabaseInitializer] Database create/attach failed: " + ex.Message);
-                    MessageBox.Show($"Connected to SQL Server, but the database '{DatabaseHelper.DatabaseName}' could not be created or attached.\n\n" +
-                                    "Check that you have write access to your user folder and that the database files are not open in another program.",
-                        "Database Setup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    LastNotice = $"Connected to SQL Server, but the database '{DatabaseHelper.DatabaseName}' could not be created or attached.\n\n" +
+                                 "Check that you have write access to your user folder and that the database files are not open in another program.";
                     return false;
                 }
             }
@@ -190,8 +195,7 @@ namespace ClinicManagementSystem
             catch (Exception ex)
             {
                 Debug.WriteLine("[DatabaseInitializer] Schema creation failed: " + ex.Message);
-                MessageBox.Show($"Connected to SQL Server, but the {DatabaseHelper.DatabaseName} tables or sample data could not be created:\n\n" + ex.Message,
-                    "Database Setup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                LastNotice = $"Connected to SQL Server, but the {DatabaseHelper.DatabaseName} tables or sample data could not be created:\n\n" + ex.Message;
                 return false;
             }
         }
