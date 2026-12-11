@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="600" viewBox="0 0 1050 600" font-family="Segoe UI, Calibri, Arial, sans-serif" font-size="12.5">
+<rect width="1050" height="600" fill="#ffffff"/>
+<style>.hdr{font-size:15px;font-weight:700;fill:#fff}.col{fill:#0f172a}.typ{fill:#64748b;font-size:11.5px}.key{font-weight:700;fill:#0f766e}.fk{font-weight:700;fill:#b45309}.lbl{font-size:12px;fill:#334155;font-weight:700}</style>
+<text x="525" y="28" text-anchor="middle" font-size="16" font-weight="700" fill="#0f172a">ClinicManagementDB: Entity-Relationship Diagram</text>
+<g transform="translate(20,50)">
+<rect width="310" height="222" rx="8" fill="#fff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M0,8 a8,8 0 0 1 8,-8 h294 a8,8 0 0 1 8,8 v24 h-310 z" fill="#0d9488"/>
+<text x="155.0" y="21" text-anchor="middle" class="hdr">Patients</text>
+<text x="12" y="52" class="key">PK</text>
+<text x="40" y="52" class="col">PatientId</text><text x="298" y="52" text-anchor="end" class="typ">INT IDENTITY</text>
+<line x1="8" y1="61" x2="302" y2="61" stroke="#f1f5f9"/>
+<text x="40" y="78" class="col">FullName</text><text x="298" y="78" text-anchor="end" class="typ">NVARCHAR(100)</text>
+<line x1="8" y1="87" x2="302" y2="87" stroke="#f1f5f9"/>
+<text x="40" y="104" class="col">Gender</text><text x="298" y="104" text-anchor="end" class="typ">NVARCHAR(10) · CHECK</text>
+<line x1="8" y1="113" x2="302" y2="113" stroke="#f1f5f9"/>
+<text x="40" y="130" class="col">DateOfBirth</text><text x="298" y="130" text-anchor="end" class="typ">DATE</text>
+<line x1="8" y1="139" x2="302" y2="139" stroke="#f1f5f9"/>
+<text x="40" y="156" class="col">Phone</text><text x="298" y="156" text-anchor="end" class="typ">NVARCHAR(15)</text>
+<line x1="8" y1="165" x2="302" y2="165" stroke="#f1f5f9"/>
+<text x="40" y="182" class="col">Address</text><text x="298" y="182" text-anchor="end" class="typ">NVARCHAR(200)</text>
+<line x1="8" y1="191" x2="302" y2="191" stroke="#f1f5f9"/>
+<text x="40" y="208" class="col">MedicalHistory</text><text x="298" y="208" text-anchor="end" class="typ">NVARCHAR(500) · NULL</text>
+</g>
+<g transform="translate(20,340)">
+<rect width="310" height="222" rx="8" fill="#fff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M0,8 a8,8 0 0 1 8,-8 h294 a8,8 0 0 1 8,8 v24 h-310 z" fill="#0d9488"/>
+<text x="155.0" y="21" text-anchor="middle" class="hdr">Doctors</text>
+<text x="12" y="52" class="key">PK</text>
+<text x="40" y="52" class="col">DoctorId</text><text x="298" y="52" text-anchor="end" class="typ">INT IDENTITY</text>
+<line x1="8" y1="61" x2="302" y2="61" stroke="#f1f5f9"/>
+<text x="40" y="78" class="col">FullName</text><text x="298" y="78" text-anchor="end" class="typ">NVARCHAR(100)</text>
+<line x1="8" y1="87" x2="302" y2="87" stroke="#f1f5f9"/>
+<text x="40" y="104" class="col">Specialty</text><text x="298" y="104" text-anchor="end" class="typ">NVARCHAR(80)</text>
+<line x1="8" y1="113" x2="302" y2="113" stroke="#f1f5f9"/>
+<text x="40" y="130" class="col">Phone</text><text x="298" y="130" text-anchor="end" class="typ">NVARCHAR(15)</text>
+<line x1="8" y1="139" x2="302" y2="139" stroke="#f1f5f9"/>
+<text x="40" y="156" class="col">Email</text><text x="298" y="156" text-anchor="end" class="typ">NVARCHAR(100) · NULL</text>
+<line x1="8" y1="165" x2="302" y2="165" stroke="#f1f5f9"/>
+<text x="40" y="182" class="col">WorkingDays</text><text x="298" y="182" text-anchor="end" class="typ">NVARCHAR(100) · NULL</text>
+<line x1="8" y1="191" x2="302" y2="191" stroke="#f1f5f9"/>
+<text x="40" y="208" class="col">ConsultationFee</text><text x="298" y="208" text-anchor="end" class="typ">DECIMAL(10,2) · CHECK</text>
+</g>
+<g transform="translate(370,150)">
+<rect width="320" height="274" rx="8" fill="#fff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M0,8 a8,8 0 0 1 8,-8 h304 a8,8 0 0 1 8,8 v24 h-320 z" fill="#0d9488"/>
+<text x="160.0" y="21" text-anchor="middle" class="hdr">Appointments</text>
+<text x="12" y="52" class="key">PK</text>
+<text x="40" y="52" class="col">AppointmentId</text><text x="308" y="52" text-anchor="end" class="typ">INT IDENTITY</text>
+<line x1="8" y1="61" x2="312" y2="61" stroke="#f1f5f9"/>
+<text x="12" y="78" class="fk">FK</text>
+<text x="40" y="78" class="col">PatientId</text><text x="308" y="78" text-anchor="end" class="typ">INT</text>
+<line x1="8" y1="87" x2="312" y2="87" stroke="#f1f5f9"/>
+<text x="12" y="104" class="fk">FK</text>
+<text x="40" y="104" class="col">DoctorId</text><text x="308" y="104" text-anchor="end" class="typ">INT</text>
+<line x1="8" y1="113" x2="312" y2="113" stroke="#f1f5f9"/>
+<text x="40" y="130" class="col">AppointmentDate</text><text x="308" y="130" text-anchor="end" class="typ">DATE</text>
+<line x1="8" y1="139" x2="312" y2="139" stroke="#f1f5f9"/>
+<text x="40" y="156" class="col">TimeSlot</text><text x="308" y="156" text-anchor="end" class="typ">NVARCHAR(20)</text>
+<line x1="8" y1="165" x2="312" y2="165" stroke="#f1f5f9"/>
+<text x="40" y="182" class="col">Status</text><text x="308" y="182" text-anchor="end" class="typ">NVARCHAR(20) · DEFAULT · CHECK</text>
+<line x1="8" y1="191" x2="312" y2="191" stroke="#f1f5f9"/>
+<text x="40" y="208" class="col">TicketNumber</text><text x="308" y="208" text-anchor="end" class="typ">INT · NULL</text>
+<line x1="8" y1="217" x2="312" y2="217" stroke="#f1f5f9"/>
+<text x="40" y="234" class="col">Notes</text><text x="308" y="234" text-anchor="end" class="typ">NVARCHAR(500) · NULL</text>
+<line x1="8" y1="243" x2="312" y2="243" stroke="#f1f5f9"/>
+<text x="40" y="260" class="col">CreatedAt</text><text x="308" y="260" text-anchor="end" class="typ">DATETIME · DEFAULT</text>
+</g>
+<g transform="translate(730,150)">
+<rect width="300" height="170" rx="8" fill="#fff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M0,8 a8,8 0 0 1 8,-8 h284 a8,8 0 0 1 8,8 v24 h-300 z" fill="#0d9488"/>
+<text x="150.0" y="21" text-anchor="middle" class="hdr">ClinicAuditLog</text>
+<text x="12" y="52" class="key">PK</text>
+<text x="40" y="52" class="col">LogId</text><text x="288" y="52" text-anchor="end" class="typ">INT IDENTITY</text>
+<line x1="8" y1="61" x2="292" y2="61" stroke="#f1f5f9"/>
+<text x="12" y="78" class="fk">FK</text>
+<text x="40" y="78" class="col">AppointmentId</text><text x="288" y="78" text-anchor="end" class="typ">INT</text>
+<line x1="8" y1="87" x2="292" y2="87" stroke="#f1f5f9"/>
+<text x="40" y="104" class="col">ActionTaken</text><text x="288" y="104" text-anchor="end" class="typ">NVARCHAR(100)</text>
+<line x1="8" y1="113" x2="292" y2="113" stroke="#f1f5f9"/>
+<text x="40" y="130" class="col">PerformedBy</text><text x="288" y="130" text-anchor="end" class="typ">NVARCHAR(50)</text>
+<line x1="8" y1="139" x2="292" y2="139" stroke="#f1f5f9"/>
+<text x="40" y="156" class="col">LoggedAt</text><text x="288" y="156" text-anchor="end" class="typ">DATETIME · DEFAULT</text>
+</g>
+<g transform="translate(730,380)">
+<rect width="300" height="144" rx="8" fill="#fff" stroke="#64748b" stroke-width="1.6"/>
+<path d="M0,8 a8,8 0 0 1 8,-8 h284 a8,8 0 0 1 8,8 v24 h-300 z" fill="#64748b"/>
+<text x="150.0" y="21" text-anchor="middle" class="hdr">Users</text>
+<text x="12" y="52" class="key">PK</text>
+<text x="40" y="52" class="col">UserId</text><text x="288" y="52" text-anchor="end" class="typ">INT IDENTITY</text>
+<line x1="8" y1="61" x2="292" y2="61" stroke="#f1f5f9"/>
+<text x="40" y="78" class="col">Username</text><text x="288" y="78" text-anchor="end" class="typ">NVARCHAR(50) · UNIQUE</text>
+<line x1="8" y1="87" x2="292" y2="87" stroke="#f1f5f9"/>
+<text x="40" y="104" class="col">PasswordHash</text><text x="288" y="104" text-anchor="end" class="typ">NVARCHAR(100)</text>
+<line x1="8" y1="113" x2="292" y2="113" stroke="#f1f5f9"/>
+<text x="40" y="130" class="col">Role</text><text x="288" y="130" text-anchor="end" class="typ">NVARCHAR(20) · CHECK</text>
+</g>
+<path d="M330,97 H345 V223 H370" fill="none" stroke="#334155" stroke-width="1.6"/><line x1="340" y1="90" x2="340" y2="104" stroke="#334155" stroke-width="1.6"/><path d="M370,215 L356,223 L370,231" fill="none" stroke="#334155" stroke-width="1.6"/><text x="336" y="87" class="lbl">1</text><text x="356" y="212" class="lbl">N</text>
+<path d="M330,387 H352 V249 H370" fill="none" stroke="#334155" stroke-width="1.6"/><line x1="340" y1="380" x2="340" y2="394" stroke="#334155" stroke-width="1.6"/><path d="M370,241 L356,249 L370,257" fill="none" stroke="#334155" stroke-width="1.6"/><text x="336" y="377" class="lbl">1</text><text x="356" y="269" class="lbl">N</text>
+<path d="M690,197 H710 V223 H730" fill="none" stroke="#334155" stroke-width="1.6"/><line x1="700" y1="190" x2="700" y2="204" stroke="#334155" stroke-width="1.6"/><path d="M730,215 L716,223 L730,231" fill="none" stroke="#334155" stroke-width="1.6"/><text x="696" y="187" class="lbl">1</text><text x="716" y="212" class="lbl">N</text>
+<text x="530" y="455" text-anchor="middle" font-size="12" fill="#475569">All foreign keys: ON DELETE NO ACTION</text>
+<text x="880" y="548" text-anchor="middle" font-size="12" fill="#475569">Users is independent (login accounts, no FK)</text>
+<g transform="translate(20,575)" font-size="12" fill="#475569"><text class="key">PK</text><text x="24">primary key</text><text x="110" class="fk">FK</text><text x="134">foreign key</text><text x="230">1 ── N : one-to-many (crow's foot = many)</text></g>
+</svg>

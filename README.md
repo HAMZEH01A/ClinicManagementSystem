@@ -15,6 +15,13 @@ The solution (`ClinicManagementSystem/ClinicManagementSystem.sln`) has four proj
 | `ClinicClient` | WinForms app | Doctor-room terminal or waiting-room display. |
 | `ClinicShared` | Class library | The message model, framing (`ClinicProtocol`) and client connection (`HubConnection`) shared by all three. |
 
+## Documentation
+
+The full project documentation (introduction, problem definition, proposed solution, GUI, events, visualization and database design) is in the `docs` folder:
+
+- [docs/Project_Documentation.pdf](docs/Project_Documentation.pdf): printable version (A4)
+- [docs/Project_Documentation.md](docs/Project_Documentation.md): the same content, readable on GitHub
+
 ## Requirements
 
 - Windows 10/11
