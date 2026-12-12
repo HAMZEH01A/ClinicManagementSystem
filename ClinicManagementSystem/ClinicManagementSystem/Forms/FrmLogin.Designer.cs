@@ -218,7 +218,7 @@
             MaximizeBox = false;
             Name = "FrmLogin";
             StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            Text = "Doctor Appointment System - Login";
+            Text = "MUST Clinic - Login";
             Load += FrmLogin_Load;
             pnlBackground.ResumeLayout(false);
             pnlCard.ResumeLayout(false);
