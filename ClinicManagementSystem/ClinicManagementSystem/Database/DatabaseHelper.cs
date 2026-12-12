@@ -197,9 +197,13 @@ namespace ClinicManagementSystem.Database
                 case -1:
                 case 53:
                 case 4060:
+                case -2:      // timeout
                     return "Unable to connect to SQL Server LocalDB. Please ensure LocalDB is running.";
                 default:
-                    return ex.Message;
+                    // Severity 20+ = the connection itself failed (e.g. LocalDB instance errors with odd numbers).
+                    return ex.Class >= 20
+                        ? "Unable to connect to SQL Server LocalDB. Please ensure LocalDB is running."
+                        : ex.Message;
             }
         }
 
