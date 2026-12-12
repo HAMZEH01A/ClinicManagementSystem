@@ -1,7 +1,7 @@
 -- ============================================================
--- MUST Clinic – Doctor Appointment System
+-- CS312 – Modern Development Tools – Clinic Management System (Team 13)
 -- SQL Server LocalDB Database Setup Script
--- Course: CS312 – ADO.NET & Complete Database-Driven Application
+-- CS312 – Modern Development Tools – Clinic Management System (Team 13)
 -- Misr University for Science & Technology (MUST), Egypt
 -- ============================================================
 
@@ -137,22 +137,34 @@ BEGIN
 END
 GO
 
--- 3d. Seed Appointments (using fixed dates for the script; the app seeds relative dates at runtime)
+-- 3d. Seed Appointments – the same 16 rows as DatabaseInitializer.SeedAppointments.
+--     Dates are relative to today (DayOffset days from the day the script runs), and patients and
+--     doctors are looked up by name, so the rows are correct whatever IDs the seed rows received.
 IF NOT EXISTS (SELECT 1 FROM Appointments)
 BEGIN
-    INSERT INTO Appointments (PatientId, DoctorId, AppointmentDate, TimeSlot, Status) VALUES
-    (1, 1, CAST(DATEADD(DAY, -20, GETDATE()) AS DATE), '09:00 AM', 'Completed'),
-    (5, 5, CAST(DATEADD(DAY, -18, GETDATE()) AS DATE), '10:00 AM', 'Completed'),
-    (2, 4, CAST(DATEADD(DAY, -15, GETDATE()) AS DATE), '11:00 AM', 'Completed'),
-    (3, 3, CAST(DATEADD(DAY, -12, GETDATE()) AS DATE), '01:00 PM', 'Completed'),
-    (7, 2, CAST(DATEADD(DAY, -10, GETDATE()) AS DATE), '09:30 AM', 'Completed'),
-    (1, 1, CAST(GETDATE() AS DATE),                    '09:00 AM', 'Scheduled'),
-    (2, 2, CAST(GETDATE() AS DATE),                    '09:30 AM', 'Scheduled'),
-    (4, 5, CAST(GETDATE() AS DATE),                    '10:00 AM', 'Scheduled'),
-    (5, 5, CAST(GETDATE() AS DATE),                    '11:00 AM', 'Scheduled'),
-    (6, 4, CAST(GETDATE() AS DATE),                    '01:00 PM', 'Scheduled'),
-    (7, 2, CAST(DATEADD(DAY, 1, GETDATE()) AS DATE),   '09:30 AM', 'Scheduled'),
-    (3, 3, CAST(DATEADD(DAY, 2, GETDATE()) AS DATE),   '02:30 PM', 'Scheduled');
+    INSERT INTO Appointments (PatientId, DoctorId, AppointmentDate, TimeSlot, Status)
+    SELECT p.PatientId, d.DoctorId,
+           DATEADD(DAY, s.DayOffset, CAST(GETDATE() AS DATE)), s.TimeSlot, s.Status
+    FROM (VALUES
+        ('Ahmed Mahmoud El-Sayed',  'Dr. Tarek El-Gendy',  -20, '09:00 AM', 'Completed'),
+        ('Youssef Adel Hassan',     'Dr. Hossam Badawy',   -18, '10:00 AM', 'Completed'),
+        ('Nourhan Tarek Ibrahim',   'Dr. Mariam Farouk',   -15, '11:00 AM', 'Completed'),
+        ('Mohamed Abdelrahman Ali', 'Dr. Karim El-Shazly', -12, '01:00 PM', 'Completed'),
+        ('Omar Sherif Mansour',     'Dr. Heba Abdelaziz',  -10, '09:30 AM', 'Completed'),
+        ('Sara Khaled Mostafa',     'Dr. Hossam Badawy',    -8, '02:30 PM', 'Cancelled'),
+        ('Mona Hany Soliman',       'Dr. Tarek El-Gendy',   -6, '09:00 AM', 'Completed'),
+        ('Ahmed Mahmoud El-Sayed',  'Dr. Hossam Badawy',    -4, '04:00 PM', 'Cancelled'),
+        ('Mohamed Abdelrahman Ali', 'Dr. Karim El-Shazly',  -2, '10:00 AM', 'Completed'),
+        ('Ahmed Mahmoud El-Sayed',  'Dr. Tarek El-Gendy',    0, '09:00 AM', 'Scheduled'),
+        ('Nourhan Tarek Ibrahim',   'Dr. Heba Abdelaziz',    0, '09:30 AM', 'Scheduled'),
+        ('Sara Khaled Mostafa',     'Dr. Hossam Badawy',     0, '10:00 AM', 'Scheduled'),
+        ('Youssef Adel Hassan',     'Dr. Hossam Badawy',     0, '11:00 AM', 'Scheduled'),
+        ('Mona Hany Soliman',       'Dr. Mariam Farouk',     0, '01:00 PM', 'Scheduled'),
+        ('Omar Sherif Mansour',     'Dr. Heba Abdelaziz',    1, '09:30 AM', 'Scheduled'),
+        ('Mohamed Abdelrahman Ali', 'Dr. Karim El-Shazly',   2, '02:30 PM', 'Scheduled')
+    ) AS s (PatientName, DoctorName, DayOffset, TimeSlot, Status)
+    JOIN Patients p ON p.FullName = s.PatientName
+    JOIN Doctors  d ON d.FullName = s.DoctorName;
 END
 GO
 
